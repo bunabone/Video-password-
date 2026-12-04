@@ -9,6 +9,8 @@
 //   GET  /v/<video>/<seg>.ts        encrypted segment (session signature check)
 //   /api/admin/*                    admin panel API (admin password)
 
+import ASSETS from "./assets.generated.js";
+
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O/1/I/L
 const VIDEO_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
@@ -52,7 +54,31 @@ async function route(request, env) {
 
   if (p.startsWith("/api/admin/")) return adminRoute(request, env, p.slice("/api/admin/".length), m);
 
+  if (m === "GET" || m === "HEAD") return servePage(p);
   return json({ error: "לא נמצא" }, 404);
+}
+
+// ---------------------------------------------------------------- static pages (bundled from public/)
+
+const PAGE_ALIASES = { "/": "/index.html", "/watch": "/watch.html", "/admin": "/admin.html" };
+
+function servePage(path) {
+  if (path.endsWith(".html")) {
+    const clean = Object.keys(PAGE_ALIASES).find((k) => PAGE_ALIASES[k] === path);
+    if (clean) return new Response(null, { status: 301, headers: { Location: clean } });
+  }
+  const file = ASSETS[PAGE_ALIASES[path] || path];
+  if (!file) return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain" } });
+  const isHtml = file.type.startsWith("text/html");
+  return new Response(file.body, {
+    headers: {
+      "Content-Type": file.type,
+      "Cache-Control": isHtml ? "no-cache" : "public, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+    },
+  });
 }
 
 // ---------------------------------------------------------------- viewer

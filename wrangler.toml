@@ -1,12 +1,12 @@
 name = "video-vault"
 main = "src/worker.js"
 compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
 
-# Static pages (login screen, player, admin panel)
-[assets]
-directory = "./public"
-binding = "ASSETS"
-run_worker_first = ["/api/*", "/v/*"]
+# The pages in public/ are bundled into the Worker by this script
+[build]
+command = "node scripts/build-assets.mjs"
 
 # Where the video files live (Cloudflare R2, free up to 10GB)
 [[r2_buckets]]
@@ -17,14 +17,14 @@ bucket_name = "video-vault"
 # Replace the id with the one you get from: npx wrangler kv namespace create CODES
 [[kv_namespaces]]
 binding = "CODES"
-id = "REPLACE_WITH_YOUR_KV_ID"
+id = "231e963982d4472dab29817cc25d438f"
 
 # Viewing log (who watched, when, how much) — Cloudflare D1, free tier
 # Replace the id with the one you get from: npx wrangler d1 create video-vault
 [[d1_databases]]
 binding = "DB"
 database_name = "video-vault"
-database_id = "REPLACE_WITH_YOUR_D1_ID"
+database_id = "ed2e5d43-ea5f-41a3-a584-f925a919b194"
 
 [vars]
 # How long a viewer stays logged in before re-entering the code (hours)
