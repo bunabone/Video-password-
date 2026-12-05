@@ -40,5 +40,5 @@ if errorlevel 1 ( echo. & echo ffmpeg failed. & pause & exit /b 1 )
 del "%OUT%\keyinfo.txt"
 echo.
 echo Done: %OUT%
-echo Now open your-site/admin.html, tab "videos", and upload this folder.
+echo Now open your-site/admin , tab "videos", and upload this folder.
 pause
