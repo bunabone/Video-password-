@@ -50,11 +50,24 @@ if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
 # ---- 1. which video
 $InFile = $env:VIDEO
 if (-not $InFile) {
+  Write-Host 'A window opens to choose the video. If you do not see it, look for it in the taskbar.'
   Add-Type -AssemblyName System.Windows.Forms
+  Add-Type -AssemblyName System.Drawing
+  # An invisible always-on-top owner window forces the picker to appear in front of this console.
+  $owner = New-Object System.Windows.Forms.Form
+  $owner.TopMost = $true
+  $owner.ShowInTaskbar = $false
+  $owner.StartPosition = 'Manual'
+  $owner.Location = New-Object System.Drawing.Point(-3000, -3000)
+  $owner.Size = New-Object System.Drawing.Size(1, 1)
+  $owner.Show()
+  $owner.Activate()
   $dlg = New-Object System.Windows.Forms.OpenFileDialog
   $dlg.Title = 'Choose the video to upload'
   $dlg.Filter = 'Video files|*.mp4;*.mov;*.mkv;*.avi;*.m4v;*.wmv;*.webm;*.mts;*.m2ts|All files|*.*'
-  if ($dlg.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { exit 0 }
+  $res = $dlg.ShowDialog($owner)
+  $owner.Dispose()
+  if ($res -ne [System.Windows.Forms.DialogResult]::OK) { exit 0 }
   $InFile = $dlg.FileName
 }
 if (-not (Test-Path -LiteralPath $InFile)) { Fail "File not found: $InFile" }
