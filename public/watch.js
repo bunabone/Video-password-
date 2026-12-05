@@ -1,15 +1,16 @@
 (async function () {
-  const video = document.getElementById("video");
-  const stage = document.getElementById("stage");
-  const wm = document.getElementById("wm");
-  const wm2 = document.getElementById("wm2");
-  const err = document.getElementById("err");
+  const $ = (id) => document.getElementById(id);
+  const video = $("video");
+  const stage = $("stage");
+  const wm = $("wm");
+  const wm2 = $("wm2");
+  const err = $("err");
 
   const me = await fetch("/api/me").then((r) => (r.ok ? r.json() : null));
   if (!me) return location.replace("/");
 
-  document.getElementById("hello").textContent = "שלום " + me.name;
-  document.getElementById("exp").textContent =
+  $("hello").textContent = "שלום " + me.name;
+  $("exp").textContent =
     "הגישה בתוקף עד " + new Date(me.expires).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" });
 
   // ----- watermark: viewer name + code, moves around so it can't be cropped out
@@ -19,16 +20,16 @@
   function moveWatermark() {
     const w = stage.clientWidth, h = stage.clientHeight;
     const x = Math.random() * Math.max(0, w - wm.offsetWidth - 20) + 10;
-    const y = Math.random() * Math.max(0, h - wm.offsetHeight - 60) + 10;
+    const y = Math.random() * Math.max(0, h - wm.offsetHeight - 80) + 10;
     wm.style.left = x + "px";
     wm.style.top = y + "px";
   }
-  wm2.style.right = "12px";
-  wm2.style.bottom = "56px";
+  wm2.style.right = "16px";
+  wm2.style.top = "12px";
   moveWatermark();
   setInterval(moveWatermark, 7000);
 
-  // ----- player
+  // ----- video source
   const src = "/v/" + encodeURIComponent(me.video) + "/index.m3u8";
   if (window.Hls && Hls.isSupported()) {
     const hls = new Hls({ xhrSetup: (xhr) => (xhr.withCredentials = true) });
@@ -52,7 +53,177 @@
     showError("הדפדפן לא תומך בניגון. נסה Chrome, Edge, Firefox או Safari מעודכן.");
   }
 
-  // ----- viewing log: count seconds actually played (seeking doesn't count)
+  // ================================================================ player controls (YouTube-style)
+  const ICON = {
+    play: "M8 5v14l11-7z",
+    pause: "M6 5h4v14H6zm8 0h4v14h-4z",
+    vol: "M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06A9 9 0 0 0 14 3.23z",
+    volLow: "M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12z",
+    mute: "M3 9v6h4l5 5V4L7 9H3zm13.59 3-2.3-2.29 1.42-1.42L18 10.59l2.29-2.3 1.42 1.42L19.41 12l2.3 2.29-1.42 1.42L18 13.41l-2.29 2.3-1.42-1.42z",
+    fs: "M5 5h5v2H7v3H5V5zm9 0h5v5h-2V7h-3V5zM5 14h2v3h3v2H5v-5zm12 3v-3h2v5h-5v-2h3z",
+    fsExit: "M8 5h2v5H5V8h3V5zm6 0h2v3h3v2h-5V5zM5 14h5v5H8v-3H5v-2zm9 0h5v2h-3v3h-2v-5z",
+  };
+
+  const fmt = (s) => {
+    s = Math.max(0, Math.floor(s || 0));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = String(s % 60).padStart(2, "0");
+    return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+  };
+
+  // --- play / pause
+  function togglePlay() {
+    if (video.paused || video.ended) video.play().catch(() => {});
+    else video.pause();
+  }
+  function syncPlay() {
+    $("playIcon").setAttribute("d", video.paused ? ICON.play : ICON.pause);
+    stage.classList.toggle("paused", video.paused);
+  }
+  video.addEventListener("play", syncPlay);
+  video.addEventListener("pause", syncPlay);
+  video.addEventListener("ended", syncPlay);
+  $("playBtn").addEventListener("click", togglePlay);
+  $("bigPlay").addEventListener("click", togglePlay);
+  syncPlay();
+
+  // Click on the picture: mouse toggles play; touch first reveals the controls.
+  let lastPointer = "mouse";
+  video.addEventListener("pointerdown", (e) => (lastPointer = e.pointerType));
+  video.addEventListener("click", () => {
+    if (lastPointer === "touch" && stage.classList.contains("idle")) return wake();
+    togglePlay();
+  });
+  video.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    toggleFullscreen();
+  });
+
+  // --- progress / seeking
+  function syncTime() {
+    const d = video.duration || 0;
+    const pct = d ? (video.currentTime / d) * 100 : 0;
+    $("played").style.width = pct + "%";
+    $("knob").style.left = pct + "%";
+    $("time").textContent = fmt(video.currentTime) + " / " + fmt(d);
+    let bufEnd = 0;
+    for (let i = 0; i < video.buffered.length; i++) {
+      if (video.buffered.start(i) <= video.currentTime + 0.5) bufEnd = Math.max(bufEnd, video.buffered.end(i));
+    }
+    $("buf").style.width = d ? (bufEnd / d) * 100 + "%" : "0";
+  }
+  ["timeupdate", "durationchange", "progress", "loadedmetadata"].forEach((ev) => video.addEventListener(ev, syncTime));
+
+  const seek = $("seek");
+  let dragging = false;
+  function seekTo(e) {
+    const r = seek.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    if (video.duration) video.currentTime = f * video.duration;
+    syncTime();
+  }
+  seek.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    seek.setPointerCapture(e.pointerId);
+    seekTo(e);
+  });
+  seek.addEventListener("pointermove", (e) => dragging && seekTo(e));
+  seek.addEventListener("pointerup", () => (dragging = false));
+  seek.addEventListener("pointercancel", () => (dragging = false));
+
+  // --- volume (remembered on this device)
+  const vol = $("vol");
+  try {
+    const v = parseFloat(localStorage.getItem("vv_vol"));
+    if (v >= 0 && v <= 1) video.volume = v;
+  } catch {}
+  function syncVol() {
+    const v = video.muted ? 0 : video.volume;
+    vol.value = v;
+    vol.style.setProperty("--v", v * 100 + "%");
+    $("volIcon").setAttribute("d", v === 0 ? ICON.mute : v < 0.5 ? ICON.volLow : ICON.vol);
+  }
+  vol.addEventListener("input", () => {
+    video.volume = parseFloat(vol.value);
+    video.muted = video.volume === 0;
+    try { localStorage.setItem("vv_vol", String(video.volume)); } catch {}
+  });
+  $("muteBtn").addEventListener("click", () => {
+    video.muted = !video.muted;
+    if (!video.muted && video.volume === 0) video.volume = 0.5;
+  });
+  video.addEventListener("volumechange", syncVol);
+  syncVol();
+
+  // --- fullscreen on the wrapper (so the watermark stays visible)
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement) || stage.classList.contains("pseudo-fs");
+  async function toggleFullscreen() {
+    if (isFs()) {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+      else if (document.webkitFullscreenElement) document.webkitExitFullscreen();
+      stage.classList.remove("pseudo-fs");
+    } else if (stage.requestFullscreen) {
+      try {
+        await stage.requestFullscreen({ navigationUI: "hide" });
+        screen.orientation?.lock?.("landscape").catch(() => {});
+      } catch {
+        stage.classList.add("pseudo-fs");
+      }
+    } else if (stage.webkitRequestFullscreen) {
+      stage.webkitRequestFullscreen();
+    } else {
+      stage.classList.add("pseudo-fs"); // iPhone: no Fullscreen API for elements
+    }
+    syncFs();
+  }
+  function syncFs() {
+    $("fsIcon").setAttribute("d", isFs() ? ICON.fsExit : ICON.fs);
+    setTimeout(moveWatermark, 300);
+  }
+  $("fsBtn").addEventListener("click", toggleFullscreen);
+  document.addEventListener("fullscreenchange", syncFs);
+  document.addEventListener("webkitfullscreenchange", syncFs);
+  syncFs();
+
+  // --- buffering spinner
+  video.addEventListener("waiting", () => $("spin").classList.remove("hidden"));
+  ["playing", "canplay", "pause"].forEach((ev) => video.addEventListener(ev, () => $("spin").classList.add("hidden")));
+
+  // --- auto-hide controls and cursor while playing
+  let idleTimer = null;
+  function wake() {
+    stage.classList.remove("idle");
+    clearTimeout(idleTimer);
+    if (!video.paused) idleTimer = setTimeout(() => (dragging ? wake() : stage.classList.add("idle")), 2500);
+  }
+  stage.addEventListener("mousemove", wake);
+  stage.addEventListener("pointerdown", wake);
+  stage.addEventListener("mouseleave", () => {
+    if (!video.paused && !isFs()) {
+      clearTimeout(idleTimer);
+      stage.classList.add("idle");
+    }
+  });
+  video.addEventListener("play", wake);
+  video.addEventListener("pause", () => { clearTimeout(idleTimer); stage.classList.remove("idle"); });
+
+  // --- keyboard shortcuts
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest && e.target.closest("input:not([type=range]), textarea")) return;
+    const k = e.key.toLowerCase();
+    let handled = true;
+    if (k === " " || k === "k") togglePlay();
+    else if (k === "f") toggleFullscreen();
+    else if (k === "m") $("muteBtn").click();
+    else if (k === "arrowright") video.currentTime = Math.min(video.duration || 0, video.currentTime + 5);
+    else if (k === "arrowleft") video.currentTime = Math.max(0, video.currentTime - 5);
+    else if (k === "arrowup") { video.muted = false; video.volume = Math.min(1, video.volume + 0.1); }
+    else if (k === "arrowdown") video.volume = Math.max(0, video.volume - 0.1);
+    else handled = false;
+    if (handled) { e.preventDefault(); wake(); }
+  });
+
+  // ================================================================ viewing log
+  // Counts seconds actually played (seeking doesn't count).
   let viewId = null, starting = false, pending = 0, lastT = null;
   const dur = () => (Number.isFinite(video.duration) ? video.duration : null);
   video.addEventListener("playing", async () => {
@@ -90,24 +261,8 @@
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && ping(true));
   window.addEventListener("pagehide", () => ping(true));
 
-  // ----- fullscreen on the wrapper (so the watermark stays visible)
-  const fsBtn = document.getElementById("fs");
-  fsBtn.addEventListener("click", async () => {
-    if (document.fullscreenElement || stage.classList.contains("pseudo-fs")) {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      stage.classList.remove("pseudo-fs");
-    } else if (stage.requestFullscreen) {
-      try { await stage.requestFullscreen(); } catch { stage.classList.add("pseudo-fs"); }
-    } else {
-      stage.classList.add("pseudo-fs"); // iPhone: no Fullscreen API for elements
-    }
-    setTimeout(moveWatermark, 300);
-  });
-  video.addEventListener("dblclick", (e) => { e.preventDefault(); fsBtn.click(); });
-
-  // ----- small deterrents (not real protection — see README)
+  // ================================================================ misc
   stage.addEventListener("contextmenu", (e) => e.preventDefault());
-  video.addEventListener("enterpictureinpicture", () => document.exitPictureInPicture?.());
 
   // Re-check access every 5 minutes; stop playback if the code was revoked/expired.
   setInterval(async () => {
@@ -120,7 +275,7 @@
     }
   }, 5 * 60 * 1000);
 
-  document.getElementById("logout").addEventListener("click", async () => {
+  $("logout").addEventListener("click", async () => {
     ping(false);
     await fetch("/api/logout", { method: "POST" });
     location.replace("/");

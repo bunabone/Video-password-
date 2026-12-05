@@ -97,11 +97,12 @@ button.small { padding: 5px 10px; font-size: .85rem; font-weight: 500; }
   user-select: none;
   -webkit-user-select: none;
 }
-.stage video { width: 100%; height: 100%; display: block; background: #000; }
-.stage:fullscreen, .stage.pseudo-fs {
-  border-radius: 0; aspect-ratio: auto; width: 100vw; height: 100vh;
-}
-.stage.pseudo-fs { position: fixed; inset: 0; z-index: 1000; }
+.stage video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
+.stage:fullscreen { border-radius: 0; aspect-ratio: auto; width: 100vw; height: 100vh; }
+.stage:-webkit-full-screen { border-radius: 0; aspect-ratio: auto; width: 100vw; height: 100vh; }
+.stage.pseudo-fs { position: fixed; inset: 0; z-index: 1000; border-radius: 0; aspect-ratio: auto; width: 100vw; height: 100dvh; }
+.stage:focus { outline: none; }
+.stage.idle { cursor: none; }
 .watermark {
   position: absolute;
   pointer-events: none;
@@ -115,9 +116,68 @@ button.small { padding: 5px 10px; font-size: .85rem; font-weight: 500; }
   direction: rtl;
 }
 .watermark.faint { color: rgba(255, 255, 255, .12); font-size: clamp(10px, 1.1vw, 14px); transition: none; }
-.fs-btn {
-  position: absolute; top: 10px; left: 10px; z-index: 6;
-  background: rgba(0, 0, 0, .55); padding: 6px 10px; font-size: .85rem;
+/* custom controls: shown on mouse move, hidden after 2.5s of stillness while playing */
+.controls {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 6;
+  padding: 40px 12px 6px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .75));
+  transition: opacity .25s;
+}
+.stage.idle .controls, .stage.idle .big-play { opacity: 0; pointer-events: none; }
+.ctl-bar { display: flex; align-items: center; gap: 4px; color: #fff; }
+.ctl-bar .grow { flex: 1; }
+.stage button.ctl {
+  background: transparent; color: #fff; padding: 6px; border-radius: 6px; border: 0;
+}
+.stage button.ctl:hover { background: rgba(255, 255, 255, .15); }
+.ctl svg { width: 26px; height: 26px; fill: currentColor; display: block; }
+.time { font-size: .9rem; font-variant-numeric: tabular-nums; margin: 0 8px; white-space: nowrap; }
+
+.seek { position: relative; height: 18px; cursor: pointer; touch-action: none; margin: 0 6px; }
+.seek .track {
+  position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px;
+  background: rgba(255, 255, 255, .25); overflow: hidden; transition: height .1s, top .1s;
+}
+.seek:hover .track { top: 6px; height: 6px; }
+.seek .buf, .seek .played { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
+.seek .buf { background: rgba(255, 255, 255, .4); }
+.seek .played { background: var(--accent); }
+.seek .knob {
+  position: absolute; top: 3px; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%;
+  background: var(--accent); transform: scale(0); transition: transform .1s;
+}
+.seek:hover .knob { transform: scale(1); }
+
+.vol {
+  --v: 100%;
+  -webkit-appearance: none; appearance: none; width: 80px; height: 4px; padding: 0; margin: 0 4px;
+  border: 0; border-radius: 2px; background: linear-gradient(to right, #fff var(--v), rgba(255, 255, 255, .3) var(--v));
+  cursor: pointer;
+}
+.vol:focus { outline: none; }
+.vol::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+.vol::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
+
+.stage button.big-play {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 6;
+  width: 76px; height: 76px; border-radius: 50%; padding: 0;
+  background: rgba(0, 0, 0, .55); color: #fff; border: 0; transition: opacity .2s, background .15s;
+}
+.stage button.big-play:hover { background: var(--accent); }
+.big-play svg { width: 38px; height: 38px; fill: currentColor; margin-left: 4px; }
+.stage:not(.paused) .big-play { opacity: 0; pointer-events: none; }
+
+.spinner {
+  position: absolute; top: 50%; left: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; z-index: 6;
+  border: 4px solid rgba(255, 255, 255, .25); border-top-color: #fff; border-radius: 50%;
+  animation: spin .8s linear infinite; pointer-events: none;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 560px) {
+  .vol { display: none; }
+  .ctl svg { width: 24px; height: 24px; }
+  .time { font-size: .8rem; margin: 0 4px; }
 }
 .notice { margin-top: 12px; }
 

@@ -17,13 +17,36 @@
       <button class="ghost small" id="logout">יציאה</button>
     </div>
 
-    <div class="stage" id="stage">
-      <video id="video" controls playsinline preload="metadata"
-             controlsList="nodownload nofullscreen noremoteplayback noplaybackrate"
-             disablePictureInPicture disableRemotePlayback></video>
-      <button class="fs-btn" id="fs" type="button">⛶ מסך מלא</button>
+    <div class="stage" id="stage" tabindex="-1">
+      <video id="video" playsinline preload="metadata" disablePictureInPicture disableRemotePlayback></video>
       <div class="watermark" id="wm"></div>
       <div class="watermark faint" id="wm2"></div>
+      <div class="spinner hidden" id="spin"></div>
+
+      <button class="big-play" id="bigPlay" type="button" aria-label="נגן">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+
+      <div class="controls" id="controls" dir="ltr">
+        <div class="seek" id="seek" role="slider" aria-label="מיקום בסרטון">
+          <div class="track"><div class="buf" id="buf"></div><div class="played" id="played"></div></div>
+          <div class="knob" id="knob"></div>
+        </div>
+        <div class="ctl-bar">
+          <button class="ctl" id="playBtn" type="button" aria-label="נגן / השהה">
+            <svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg>
+          </button>
+          <button class="ctl" id="muteBtn" type="button" aria-label="השתק">
+            <svg viewBox="0 0 24 24"><path id="volIcon" d=""/></svg>
+          </button>
+          <input class="vol" id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="עוצמה">
+          <span class="time" id="time">0:00 / 0:00</span>
+          <span class="grow"></span>
+          <button class="ctl" id="fsBtn" type="button" aria-label="מסך מלא">
+            <svg viewBox="0 0 24 24"><path id="fsIcon" d=""/></svg>
+          </button>
+        </div>
+      </div>
     </div>
     <div class="error notice" id="err" role="alert"></div>
   </div>
