@@ -12,6 +12,8 @@
   <main class="center" id="loginView">
     <form class="card" id="loginForm">
       <h1>כניסת מנהל</h1>
+      <input type="text" name="username" value="admin" autocomplete="username" tabindex="-1" aria-hidden="true"
+             style="position:absolute;opacity:0;width:1px;height:1px;pointer-events:none">
       <label for="pw">סיסמת מנהל</label>
       <input id="pw" type="password" autocomplete="current-password" required>
       <button class="full" type="submit">כניסה</button>
@@ -113,7 +115,19 @@
     <!-- VIDEOS -->
     <section id="tab-videos" class="hidden">
       <div class="panel">
-        <h2>העלאת סרטון</h2>
+        <h2>העלאת סרטון מהמחשב (הדרך הקלה)</h2>
+        <p>כלי אחד שעושה הכל: בוחרים קובץ וידאו, והוא ממיר, מצפין ומעלה לאתר.</p>
+        <p><a class="btn" href="/api/admin/tool" download="Upload-Video.bat">הורד את כלי ההעלאה (Windows)</a></p>
+        <ol class="small muted">
+          <li>פותחים את הקובץ שהורד (<code class="k">Upload-Video</code>) בלחיצה כפולה. הדפדפן ו-Windows עשויים להזהיר כי הקובץ לא מוכר: לוחצים "שמור" ואז "מידע נוסף" ← "הפעל בכל זאת".</li>
+          <li>בוחרים את הסרטון. בפעם הראשונה מקלידים את סיסמת המנהל, והיא נשמרת במחשב ולא תתבקש שוב.</li>
+          <li>מחכים. בסוף נפתח הדף הזה, ואפשר ליצור קודים.</li>
+        </ol>
+        <p class="muted small">דורש ffmpeg מותקן במחשב (<code class="k">winget install Gyan.FFmpeg</code>).</p>
+      </div>
+
+      <div class="panel">
+        <h2>העלאה ידנית של תיקייה מוכנה (למתקדמים)</h2>
         <p class="muted small">
           קודם מכינים את הסרטון במחשב עם הסקריפט <code class="k">prepare-video</code> (ראה README).
           הסקריפט יוצר תיקייה עם קובץ <code class="k">index.m3u8</code>, קובץ <code class="k">enc.key</code> והרבה קבצי <code class="k">.ts</code>.

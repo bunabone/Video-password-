@@ -9,7 +9,7 @@
 //   GET  /v/<video>/<seg>.ts        encrypted segment (session signature check)
 //   /api/admin/*                    admin panel API (admin password)
 
-import ASSETS from "./assets.generated.js";
+import ASSETS, { TOOL } from "./assets.generated.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O/1/I/L
 const VIDEO_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -186,6 +186,19 @@ async function serveVideoFile(request, env, video, file) {
   });
 }
 
+// The Windows one-click uploader, with this site's address filled in (CRLF so cmd.exe is happy).
+function toolDownload(request) {
+  const origin = new URL(request.url).origin;
+  const body = TOOL.replaceAll("__SITE_URL__", origin).replace(/\r?\n/g, "\r\n");
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "Content-Disposition": 'attachment; filename="Upload-Video.bat"',
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 // ---------------------------------------------------------------- viewing log (D1)
 // One row per viewing session. The player calls /start on first play and
 // /ping every ~30s with the seconds actually played since the last ping.
@@ -294,9 +307,9 @@ async function adminRoute(request, env, sub, m) {
       await sleep(800);
       throw new HttpError(401, "סיסמה שגויה");
     }
-    const exp = Date.now() + 7 * 86400e3;
+    const exp = Date.now() + 30 * 86400e3;
     const token = await sign(env, { t: "a", exp });
-    return json({ ok: true }, 200, { "Set-Cookie": cookie("adm", token, 7 * 86400) });
+    return json({ ok: true }, 200, { "Set-Cookie": cookie("adm", token, 30 * 86400) });
   }
   if (sub === "logout" && m === "POST") {
     return json({ ok: true }, 200, { "Set-Cookie": clearCookie("adm") });
@@ -322,6 +335,7 @@ async function adminRoute(request, env, sub, m) {
     return json({ ok: true });
   }
 
+  if (sub === "tool" && m === "GET") return toolDownload(request);
   if (sub === "views" && m === "GET") return listViews(request, env);
   if (sub === "videos" && m === "GET") return listVideos(env);
   mm = sub.match(/^videos\/([^/]+)$/);
