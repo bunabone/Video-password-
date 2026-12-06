@@ -100,6 +100,7 @@ function showTab(name) {
   });
   if (name === "views") loadViews();
   if (name === "usage") loadUsage();
+  if (name === "videos" || name === "codes") loadVideos();
   if (name === "mail") loadMail();
 }
 
@@ -179,6 +180,11 @@ function showUsageBanner(data) {
 }
 
 $("uRefresh").addEventListener("click", loadUsage);
+// Coming back to this page (e.g. after uploading with the Windows tool): refresh the film list.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !$("appView").classList.contains("hidden")) loadVideos();
+});
+
 // ---------------- email notifications
 async function loadMail() {
   $("mErr").textContent = "";
