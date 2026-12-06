@@ -40,10 +40,41 @@
       <button class="active" data-tab="codes">קודי צפייה</button>
       <button data-tab="views">רשימת צפיות</button>
       <button data-tab="videos">סרטונים והעלאה</button>
+      <button data-tab="mail">התראות במייל</button>
       <button data-tab="usage">שימוש ומגבלות</button>
     </div>
 
     <div class="panel usage-banner hidden" id="usageBanner"></div>
+
+    <!-- MAIL -->
+    <section id="tab-mail" class="hidden">
+      <div class="panel">
+        <h2>התראות במייל</h2>
+        <p id="mStatus" class="small"></p>
+        <div class="row">
+          <div><label for="mEmail">הכתובת שאליה יישלחו ההתראות</label><input id="mEmail" type="email" dir="ltr" placeholder="name@gmail.com"></div>
+          <div><label for="mKey">המפתח מ-Resend (API Key)</label><input id="mKey" type="password" dir="ltr" autocomplete="off" placeholder="re_..."></div>
+        </div>
+        <label class="check"><input type="checkbox" id="mStart" checked> מייל כשצופה מתחיל לצפות (פעם אחת לכל קוד)</label>
+        <label class="check"><input type="checkbox" id="mFinish" checked> מייל כשצופה סיים לראות את הסרט (95% ממנו, גם אם צפה בכמה פעמים)</label>
+        <div class="actions" style="margin-top:14px">
+          <button id="mSave" type="button">שמירה</button>
+          <button id="mTest" type="button" class="ghost hidden">שליחת מייל בדיקה</button>
+          <button id="mOff" type="button" class="danger hidden">ניתוק</button>
+        </div>
+        <div class="error" id="mErr"></div>
+      </div>
+      <div class="panel" id="mHelp">
+        <h2>איך מקבלים מפתח מ-Resend (פעם אחת, בחינם)</h2>
+        <ol class="small">
+          <li>פותחים את <a href="https://resend.com/login" target="_blank" rel="noopener">resend.com/login</a>. אם כבר נרשמתם בעבר, נכנסים (למשל בכפתור "Continue with Google" עם ה-Gmail שלכם). אם לא, לוחצים "Sign up" ונרשמים.</li>
+          <li>בתפריט מימין או משמאל לוחצים <b>API Keys</b>, ואז על הכפתור <b>Create API Key</b>.</li>
+          <li>ב-<b>Name</b> כותבים <code class="k">frames</code>. ב-<b>Permission</b> בוחרים <b>Sending access</b>. לוחצים <b>Add</b>.</li>
+          <li>מופיע מפתח שמתחיל ב-<code class="k">re_</code>. הוא מוצג פעם אחת בלבד: לוחצים על כפתור ההעתקה שלידו ומדביקים בתיבה "המפתח מ-Resend" למעלה.</li>
+          <li>בתיבת הכתובת מקלידים את <b>אותה כתובת מייל שאיתה נרשמתם ל-Resend</b> (בחינם, Resend שולח רק אליה). לוחצים "שמירה": יישלח מייל בדיקה. אם הוא לא מופיע, בודקים גם בתיקיית הספאם.</li>
+        </ol>
+      </div>
+    </section>
 
     <!-- USAGE -->
     <section id="tab-usage" class="hidden">
@@ -155,9 +186,9 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>צופה</th><th>קוד</th><th>סרטון</th><th>בתוקף עד</th><th>סטטוס</th><th>מכשירים</th><th>כניסות</th><th>פעולות</th></tr>
+              <tr><th>צופה</th><th>קוד</th><th>סרטון</th><th>בתוקף עד</th><th>סטטוס</th><th>מכשירים</th><th>כניסות</th><th title="כמה מהסרט הצופה ראה, בכל הכניסות יחד">נצפה</th><th>פעולות</th></tr>
             </thead>
-            <tbody id="codesBody"><tr><td colspan="8" class="muted">טוען…</td></tr></tbody>
+            <tbody id="codesBody"><tr><td colspan="9" class="muted">טוען…</td></tr></tbody>
           </table>
         </div>
       </div>

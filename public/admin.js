@@ -100,6 +100,7 @@ function showTab(name) {
   });
   if (name === "views") loadViews();
   if (name === "usage") loadUsage();
+  if (name === "mail") loadMail();
 }
 
 // ---------------- free-plan usage
@@ -178,6 +179,57 @@ function showUsageBanner(data) {
 }
 
 $("uRefresh").addEventListener("click", loadUsage);
+// ---------------- email notifications
+async function loadMail() {
+  $("mErr").textContent = "";
+  try {
+    const s = await api("settings");
+    $("mEmail").value = s.notifyEmail || $("mEmail").value;
+    $("mStart").checked = s.notifyStart;
+    $("mFinish").checked = s.notifyFinish;
+    $("mKey").value = "";
+    $("mKey").placeholder = s.hasMailKey ? "נשמר. השאירו ריק כדי לא לשנות" : "re_...";
+    $("mStatus").innerHTML = s.hasMailKey
+      ? `<span class="badge ok">מחובר</span> ההתראות נשלחות ל-<b dir="ltr">${esc(s.notifyEmail)}</b>`
+      : '<span class="badge warn">לא מחובר</span> כדי לקבל מיילים צריך מפתח מ-Resend (ההוראות למטה).';
+    $("mTest").classList.toggle("hidden", !s.hasMailKey);
+    $("mOff").classList.toggle("hidden", !s.hasMailKey);
+  } catch (ex) {
+    $("mErr").textContent = ex.message;
+  }
+}
+async function saveMail(test) {
+  $("mErr").textContent = "";
+  for (const b of ["mSave", "mTest"]) $(b).disabled = true;
+  try {
+    const before = await api("settings");
+    const email = $("mEmail").value.trim();
+    const key = $("mKey").value.trim();
+    await api("settings", {
+      method: "PUT",
+      body: JSON.stringify({ mail: { key, email, start: $("mStart").checked, finish: $("mFinish").checked, test } }),
+    });
+    const sent = test || key || email.toLowerCase() !== (before.notifyEmail || "");
+    toast(sent ? "נשמר. נשלח מייל בדיקה ל-" + email : "נשמר");
+    await loadMail();
+  } catch (ex) {
+    $("mErr").textContent = ex.message;
+  } finally {
+    for (const b of ["mSave", "mTest"]) $(b).disabled = false;
+  }
+}
+$("mSave").addEventListener("click", () => saveMail(false));
+$("mTest").addEventListener("click", () => saveMail(true));
+$("mOff").addEventListener("click", async () => {
+  if (!confirm("לנתק את ההתראות במייל?")) return;
+  try {
+    await api("settings", { method: "PUT", body: JSON.stringify({ mail: null }) });
+    await loadMail();
+  } catch (ex) {
+    $("mErr").textContent = ex.message;
+  }
+});
+
 $("cfSave").addEventListener("click", async () => {
   $("cfErr").textContent = "";
   $("cfSave").disabled = true;
@@ -296,13 +348,22 @@ $("vCsv").addEventListener("click", () => {
 });
 
 // ---------------- codes
+let coverage = {}; // "code|video" -> % of the film watched
 async function loadCodes() {
   try {
-    codes = (await api("codes")).codes;
+    const [c, cov] = await Promise.all([api("codes"), api("coverage").catch(() => ({ coverage: [] }))]);
+    codes = c.codes;
+    coverage = {};
+    for (const x of cov.coverage) coverage[x.code + "|" + x.video] = x.pct;
     renderCodes();
   } catch (ex) {
-    $("codesBody").innerHTML = `<tr><td colspan="8" class="error">${esc(ex.message)}</td></tr>`;
+    $("codesBody").innerHTML = `<tr><td colspan="9" class="error">${esc(ex.message)}</td></tr>`;
   }
+}
+function watchedCell(c) {
+  const p = coverage[c.code + "|" + c.video];
+  if (p === undefined) return '<span class="muted">—</span>';
+  return p >= 95 ? `<span class="badge ok">${p}% ✓</span>` : `${p}%`;
 }
 
 function status(c) {
@@ -315,7 +376,7 @@ function renderCodes() {
   const q = $("filter").value.trim().toLowerCase();
   const rows = codes.filter((c) => !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q));
   if (!rows.length) {
-    $("codesBody").innerHTML = '<tr><td colspan="8" class="muted">אין קודים עדיין</td></tr>';
+    $("codesBody").innerHTML = '<tr><td colspan="9" class="muted">אין קודים עדיין</td></tr>';
     return;
   }
   $("codesBody").innerHTML = rows
@@ -328,6 +389,7 @@ function renderCodes() {
       <td>${status(c)}</td>
       <td>${c.devicesUsed}/${c.maxDevices || "∞"}</td>
       <td title="כניסה אחרונה: ${esc(fmt(c.lastUsed))}">${c.uses}</td>
+      <td>${watchedCell(c)}</td>
       <td class="actions">
         <button class="ghost small" data-act="copy">העתק הודעה</button>
         <button class="ghost small" data-act="views">צפיות</button>

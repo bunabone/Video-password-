@@ -243,6 +243,7 @@
   // ================================================================ viewing log
   // Counts seconds actually played (seeking doesn't count).
   let viewId = null, starting = false, pending = 0, lastT = null;
+  const pieces = new Set(); // 10-second pieces of the film played since the last ping
   const dur = () => (Number.isFinite(video.duration) ? video.duration : null);
   video.addEventListener("playing", async () => {
     lastT = video.currentTime;
@@ -261,15 +262,19 @@
     const t = video.currentTime;
     if (lastT !== null && !video.paused && !video.seeking) {
       const d = t - lastT;
-      if (d > 0 && d < 2) pending += d / (video.playbackRate || 1);
+      if (d > 0 && d < 2) {
+        pending += d / (video.playbackRate || 1);
+        pieces.add(Math.floor(t / 10));
+      }
     }
     lastT = t;
   });
   video.addEventListener("seeking", () => (lastT = null));
   function ping(beacon) {
-    if (!viewId || (pending < 0.5 && !beacon)) return;
-    const body = JSON.stringify({ id: viewId, watched: Math.round(pending), position: Math.round(video.currentTime), duration: dur() });
+    if (!viewId || (pending < 0.5 && !pieces.size && !beacon)) return;
+    const body = JSON.stringify({ id: viewId, watched: Math.round(pending), position: Math.round(video.currentTime), duration: dur(), pieces: [...pieces] });
     pending -= Math.round(pending);
+    pieces.clear();
     if (beacon && navigator.sendBeacon) navigator.sendBeacon("/api/view/ping", new Blob([body], { type: "application/json" }));
     else fetch("/api/view/ping", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
   }

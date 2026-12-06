@@ -18,9 +18,9 @@ const FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 const enc = new TextEncoder();
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
-      return await route(request, env);
+      return await route(request, env, ctx);
     } catch (err) {
       if (err instanceof HttpError) return json({ error: err.message }, err.status);
       console.error(err);
@@ -36,7 +36,7 @@ class HttpError extends Error {
   }
 }
 
-async function route(request, env) {
+async function route(request, env, ctx) {
   const url = new URL(request.url);
   const p = url.pathname;
   const m = request.method;
@@ -47,8 +47,8 @@ async function route(request, env) {
     return json({ ok: true }, 200, { "Set-Cookie": clearCookie("sess") });
   }
 
-  if (p === "/api/view/start" && m === "POST") return viewStart(request, env);
-  if (p === "/api/view/ping" && m === "POST") return viewPing(request, env);
+  if (p === "/api/view/start" && m === "POST") return viewStart(request, env, ctx);
+  if (p === "/api/view/ping" && m === "POST") return viewPing(request, env, ctx);
 
   const v = p.match(/^\/v\/([^/]+)\/([^/]+)$/);
   if (v && (m === "GET" || m === "HEAD")) return serveVideoFile(request, env, v[1], v[2]);
@@ -207,7 +207,14 @@ async function getSettings(env) {
 
 async function settingsGet(env) {
   const s = await getSettings(env);
-  return json({ hasCfToken: !!s.cfToken, accountName: s.accountName || null });
+  return json({
+    hasCfToken: !!s.cfToken,
+    accountName: s.accountName || null,
+    hasMailKey: !!s.resendKey,
+    notifyEmail: s.notifyEmail || "",
+    notifyStart: s.notifyStart !== false,
+    notifyFinish: s.notifyFinish !== false,
+  });
 }
 
 async function settingsPut(request, env) {
@@ -228,8 +235,108 @@ async function settingsPut(request, env) {
       s.accountName = d.result[0].name;
     }
   }
+  if (b.mail !== undefined) {
+    // { mail: null } disconnects; { mail: { key?, email, start, finish } } saves (and sends a test email)
+    if (!b.mail) {
+      delete s.resendKey; delete s.notifyEmail;
+    } else {
+      const key = String(b.mail.key || "").trim() || s.resendKey;
+      const email = String(b.mail.email || "").trim().toLowerCase();
+      if (!key) throw new HttpError(400, "חסר המפתח מ-Resend");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "כתובת המייל לא תקינה");
+      const changed = key !== s.resendKey || email !== s.notifyEmail;
+      if (changed || b.mail.test) {
+        await sendMail(env, { ...s, resendKey: key, notifyEmail: email }, "בדיקה: התראות הצפייה מחוברות", mailHtml(new URL(request.url).origin, "ההתראות במייל מחוברות", [
+          ["מה יגיע לכאן", "מייל כשצופה מתחיל לצפות, ומייל כשהוא סיים לראות את הסרט (גם אם צפה בכמה פעמים)."],
+        ]));
+      }
+      s.resendKey = key;
+      s.notifyEmail = email;
+      s.notifyStart = b.mail.start !== false;
+      s.notifyFinish = b.mail.finish !== false;
+    }
+  }
   await env.CODES.put("settings", JSON.stringify(s));
   return settingsGet(env);
+}
+
+// ---------------------------------------------------------------- email notifications (Resend)
+
+async function sendMail(env, s, subject, html) {
+  let r;
+  try {
+    r = await fetch(env.MAIL_API_URL || "https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + s.resendKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: "Frames Productions <onboarding@resend.dev>", to: [s.notifyEmail], subject, html }),
+    });
+  } catch {
+    throw new HttpError(502, "אין חיבור ל-Resend כרגע. נסו שוב בעוד כמה דקות.");
+  }
+  if (r.ok) return;
+  const d = await r.json().catch(() => ({}));
+  const msg = String(d.message || d.error || "");
+  if (r.status === 401 || r.status === 400 && /api key/i.test(msg)) throw new HttpError(400, "המפתח מ-Resend לא תקין. העתיקו אותו שוב.");
+  if (r.status === 403 && /own email|testing emails|verify a domain/i.test(msg)) {
+    throw new HttpError(400, "Resend מאפשר לשלוח רק לכתובת המייל שאיתה נרשמתם אליו. הקלידו את הכתובת הזו.");
+  }
+  throw new HttpError(502, "שליחת המייל נכשלה: " + (msg || r.status));
+}
+
+const escHtml = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+function mailHtml(origin, heading, rows, button) {
+  const tr = rows
+    .map(([k, v]) => `<tr><td style="padding:6px 0 6px 16px;color:#6b7280;white-space:nowrap;vertical-align:top">${escHtml(k)}</td><td style="padding:6px 0;color:#111827">${escHtml(v)}</td></tr>`)
+    .join("");
+  const btn = button
+    ? `<p style="margin:24px 0 0"><a href="${escHtml(button[1])}" style="background:#1597d6;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;display:inline-block">${escHtml(button[0])}</a></p>`
+    : "";
+  return `<!doctype html><html lang="he" dir="rtl"><body style="margin:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif">
+<div dir="rtl" style="max-width:520px;margin:0 auto;padding:24px 12px">
+<div style="background:#0f1115;border-radius:12px 12px 0 0;padding:18px;text-align:center"><img src="${escHtml(origin)}/logo.png" alt="Frames Productions" width="130" style="width:130px;height:auto"></div>
+<div style="background:#fff;border-radius:0 0 12px 12px;padding:22px 24px;text-align:right">
+<h2 style="margin:0 0 14px;font-size:19px;color:#111827">${escHtml(heading)}</h2>
+<table style="border-collapse:collapse;font-size:15px">${tr}</table>${btn}
+</div></div></body></html>`;
+}
+
+function deviceName(ua) {
+  ua = ua || "";
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "מחשב Windows" : /Mac OS X|Macintosh/.test(ua) ? "מחשב Mac" : /CrOS/.test(ua) ? "Chromebook" : /Linux/.test(ua) ? "Linux" : "";
+  const br = /Edg\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  return [os, br].filter(Boolean).join(" · ") || "לא ידוע";
+}
+const ilTime = (ms) => new Date(ms).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", dateStyle: "short", timeStyle: "short" });
+function hm(sec) {
+  const m = Math.round((sec || 0) / 60);
+  if (m < 1) return "פחות מדקה";
+  if (m === 1) return "דקה אחת";
+  return m < 60 ? `${m} דקות` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} שעות`;
+}
+
+// Runs in the background (ctx.waitUntil): never delays or breaks the player.
+async function notify(env, kind, origin, info) {
+  try {
+    const s = await getSettings(env);
+    if (!s.resendKey || !s.notifyEmail) return;
+    if (kind === "start" && s.notifyStart === false) return;
+    if (kind === "finish" && s.notifyFinish === false) return;
+    const title = (await videoInfo(env, info.video)).title;
+    const place = [info.city, info.country].filter(Boolean).join(", ");
+    if (kind === "start") {
+      await sendMail(env, s, `התחלת צפייה: ${info.name} · ${title}`, mailHtml(origin, `${info.name} התחיל/ה לצפות`, [
+        ["סרט", title], ["מתי", ilTime(info.at)], ["מכשיר", deviceName(info.ua)], ...(place ? [["מיקום", place]] : []), ["קוד", info.code],
+      ], ["לרשימת הצפיות", origin + "/admin"]));
+    } else {
+      await sendMail(env, s, `סיום צפייה: ${info.name} · ${title}`, mailHtml(origin, `${info.name} סיים/ה לצפות בסרט`, [
+        ["סרט", title], ["נצפה", `${info.pct}% מהסרט`], ["זמן צפייה כולל", hm(info.watched)],
+        ["מספר כניסות", String(info.sessions)], ["התחיל/ה לצפות", ilTime(info.first)], ["סיים/ה", ilTime(info.at)], ["קוד", info.code],
+      ], ["לרשימת הצפיות", origin + "/admin"]));
+    }
+  } catch (e) {
+    console.error("notify failed", e && e.message);
+  }
 }
 
 const USAGE_QUERY = `query($a:String!,$d:Date!,$m:Date!){viewer{accounts(filter:{accountTag:$a}){
@@ -315,6 +422,18 @@ async function getDb(env) {
       )`),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS views_started ON views(started_at)"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS views_code ON views(code, started_at)"),
+      // Which 10-second pieces of the film each code has played (across all visits),
+      // as a hex bitmap, plus whether the start/finish emails were already sent.
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS coverage (
+        code TEXT NOT NULL,
+        video TEXT NOT NULL,
+        bits TEXT NOT NULL DEFAULT '',
+        covered INTEGER NOT NULL DEFAULT 0,
+        total INTEGER NOT NULL DEFAULT 0,
+        start_sent INTEGER NOT NULL DEFAULT 0,
+        finish_sent INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (code, video)
+      )`),
     ]);
     schemaReady = true;
   }
@@ -326,7 +445,7 @@ const num = (x, max) => {
   return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0;
 };
 
-async function viewStart(request, env) {
+async function viewStart(request, env, ctx) {
   const s = await viewerSession(request, env, true);
   const db = await getDb(env);
   if (!db) return json({ id: null });
@@ -334,6 +453,20 @@ async function viewStart(request, env) {
   const id = randomHex(12);
   const now = Date.now();
   const cf = request.cf || {};
+  // first time this code plays this film? (codes that watched before this feature existed don't count)
+  const before = await db.prepare("SELECT COUNT(*) AS n FROM views WHERE code = ? AND video = ?").bind(s.code, s.video).first();
+  const mark = await db
+    .prepare(
+      `INSERT INTO coverage (code, video, start_sent) VALUES (?, ?, 1)
+       ON CONFLICT(code, video) DO UPDATE SET start_sent = 1 WHERE start_sent = 0`
+    )
+    .bind(s.code, s.video)
+    .run();
+  if (mark.meta.changes > 0 && !(before && before.n > 0)) {
+    ctx.waitUntil(notify(env, "start", new URL(request.url).origin, {
+      name: s.rec.name, code: s.code, video: s.video, at: now, ua: request.headers.get("User-Agent"), city: cf.city, country: cf.country,
+    }));
+  }
   await db
     .prepare(
       `INSERT INTO views (id, code, name, video, started_at, last_seen, duration, ip, country, city, ua)
@@ -351,7 +484,7 @@ async function viewStart(request, env) {
   return json({ id });
 }
 
-async function viewPing(request, env) {
+async function viewPing(request, env, ctx) {
   const s = await viewerSession(request, env, false);
   const db = await getDb(env);
   if (!db) return json({ ok: true });
@@ -365,7 +498,55 @@ async function viewPing(request, env) {
     )
     .bind(Date.now(), num(b.watched, 90), num(b.position, 864000), num(b.duration, 864000) || null, b.id, s.code)
     .run();
+  if (Array.isArray(b.pieces) && b.pieces.length && num(b.duration, 864000) > 0) {
+    await recordCoverage(request, env, ctx, db, s, b);
+  }
   return json({ ok: true });
+}
+
+const PIECE = 10; // seconds per coverage piece
+const FINISH_AT = 0.95; // "finished" = 95% of the film's pieces were played
+
+async function recordCoverage(request, env, ctx, db, s, b) {
+  const total = Math.ceil(num(b.duration, 864000) / PIECE);
+  const row = await db.prepare("SELECT bits, finish_sent FROM coverage WHERE code = ? AND video = ?").bind(s.code, s.video).first();
+  const bits = new Uint8Array(Math.ceil(total / 8));
+  const old = (row && row.bits) || "";
+  for (let i = 0; i < bits.length && i * 2 < old.length; i++) bits[i] = parseInt(old.substr(i * 2, 2), 16) || 0;
+  for (const p of b.pieces.slice(0, 400)) {
+    const i = Math.floor(Number(p));
+    if (Number.isInteger(i) && i >= 0 && i < total) bits[i >> 3] |= 1 << (i & 7);
+  }
+  let covered = 0;
+  for (const x of bits) for (let v = x; v; v &= v - 1) covered++;
+  const hex = Array.from(bits, (x) => x.toString(16).padStart(2, "0")).join("");
+  const finishedNow = row && !row.finish_sent && covered >= total * FINISH_AT;
+  await db
+    .prepare(
+      `INSERT INTO coverage (code, video, bits, covered, total, finish_sent) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(code, video) DO UPDATE SET bits = excluded.bits, covered = excluded.covered, total = excluded.total,
+         finish_sent = MAX(finish_sent, excluded.finish_sent)`
+    )
+    .bind(s.code, s.video, hex, covered, total, finishedNow ? 1 : 0)
+    .run();
+  if (finishedNow) {
+    const agg = await db
+      .prepare("SELECT COUNT(*) AS n, SUM(watched) AS w, MIN(started_at) AS first, MAX(name) AS name FROM views WHERE code = ? AND video = ?")
+      .bind(s.code, s.video)
+      .first();
+    ctx.waitUntil(notify(env, "finish", new URL(request.url).origin, {
+      name: (agg && agg.name) || s.code, code: s.code, video: s.video, at: Date.now(),
+      pct: Math.min(100, Math.round((covered / total) * 100)), watched: agg && agg.w, sessions: agg && agg.n, first: agg && agg.first,
+    }));
+  }
+}
+
+// GET /api/admin/coverage -> how much of the film each code has watched
+async function listCoverage(env) {
+  const db = await getDb(env);
+  if (!db) return json({ coverage: [] });
+  const { results } = await db.prepare("SELECT code, video, covered, total FROM coverage WHERE total > 0").all();
+  return json({ coverage: results.map((r) => ({ code: r.code, video: r.video, pct: Math.min(100, Math.round((r.covered / r.total) * 100)) })) });
 }
 
 async function listViews(request, env) {
@@ -431,6 +612,7 @@ async function adminRoute(request, env, sub, m) {
   if (sub === "settings" && m === "PUT") return settingsPut(request, env);
   if (sub === "tool" && m === "GET") return toolDownload(request);
   if (sub === "views" && m === "GET") return listViews(request, env);
+  if (sub === "coverage" && m === "GET") return listCoverage(env);
   if (sub === "videos" && m === "GET") return listVideos(env);
   mm = sub.match(/^videos\/([^/]+)$/);
   if (mm && m === "DELETE") return deleteVideo(env, mm[1]);
