@@ -278,7 +278,10 @@ async function sendMail(env, s, subject, html) {
   const msg = String(d.message || d.error || "");
   if (r.status === 401 || r.status === 400 && /api key/i.test(msg)) throw new HttpError(400, "המפתח מ-Resend לא תקין. העתיקו אותו שוב.");
   if (r.status === 403 && /own email|testing emails|verify a domain/i.test(msg)) {
-    throw new HttpError(400, "Resend מאפשר לשלוח רק לכתובת המייל שאיתה נרשמתם אליו. הקלידו את הכתובת הזו.");
+    const own = (msg.match(/[^\s()<>]+@[^\s()<>]+\.[a-z]{2,}/i) || [])[0];
+    throw new HttpError(400, own
+      ? `בחשבון ה-Resend הזה אפשר לשלוח רק ל-${own}. הקלידו את הכתובת הזו בתיבה ולחצו שוב "שמירה".`
+      : "Resend מאפשר לשלוח רק לכתובת המייל שאיתה נרשמתם אליו. הקלידו את הכתובת הזו.");
   }
   throw new HttpError(502, "שליחת המייל נכשלה: " + (msg || r.status));
 }
