@@ -22,8 +22,14 @@
     me = await fetch("/api/me").then((r) => (r.ok ? r.json() : null));
     if (!me) return location.replace("/");
     $("hello").textContent = "שלום " + me.name;
-    $("exp").textContent =
-      "הגישה בתוקף עד " + new Date(me.expires).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" });
+    const until = new Date(me.expires), p2 = (n) => String(n).padStart(2, "0");
+    const untilText = `${p2(until.getDate())}/${p2(until.getMonth() + 1)}/${until.getFullYear()}` +
+      (until.getHours() === 23 && until.getMinutes() === 59 ? "" : ` בשעה ${p2(until.getHours())}:${p2(until.getMinutes())}`);
+    const mins = me.duration ? Math.round(me.duration / 60) : 0;
+    const len = !mins ? "" : mins < 60 ? `${mins} דקות` : `${Math.floor(mins / 60)}:${p2(mins % 60)} שעות`;
+    $("filmTitle").textContent = me.title || "";
+    $("exp").textContent = [len && "אורך: " + len, "זמין לצפייה עד " + untilText].filter(Boolean).join(" · ");
+    document.title = (me.title ? me.title + " · " : "") + "Frames Productions";
   }
 
   // ----- watermark: viewer name + code, moves around so it can't be cropped out

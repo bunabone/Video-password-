@@ -126,7 +126,8 @@ async function viewerLogin(request, env) {
 
 async function viewerMe(request, env) {
   const s = await viewerSession(request, env, true);
-  return json({ name: s.rec.name, video: s.rec.video, expires: s.rec.expires, code: s.code });
+  const info = await videoInfo(env, s.rec.video);
+  return json({ name: s.rec.name, video: s.rec.video, title: info.title, duration: info.duration, expires: s.rec.expires, code: s.code });
 }
 
 // Validates the session cookie. With `full`, also re-checks the code in KV
@@ -433,6 +434,7 @@ async function adminRoute(request, env, sub, m) {
   if (sub === "videos" && m === "GET") return listVideos(env);
   mm = sub.match(/^videos\/([^/]+)$/);
   if (mm && m === "DELETE") return deleteVideo(env, mm[1]);
+  if (mm && m === "PATCH") return updateVideo(request, env, mm[1]);
 
   mm = sub.match(/^upload\/([^/]+)\/([^/]+)$/);
   if (mm && m === "PUT") return uploadFile(request, env, mm[1], mm[2]);
@@ -536,14 +538,44 @@ async function listVideos(env) {
   const details = await Promise.all(
     videos.map(async (name) => {
       const [pl, key] = await Promise.all([env.VIDEOS.head(`${name}/index.m3u8`), env.VIDEOS.head(`${name}/enc.key`)]);
-      return { name, ready: !!(pl && key), uploaded: pl ? pl.uploaded : null };
+      const info = pl ? await videoInfo(env, name) : { title: name, duration: null };
+      return { name, ready: !!(pl && key), uploaded: pl ? pl.uploaded : null, title: info.title, duration: info.duration };
     })
   );
   return json({ videos: details });
 }
 
+// Display details of a video (title shown to viewers, length in seconds), kept in
+// KV under "vinfo:<video>". The length is read once from the playlist and cached.
+async function videoInfo(env, video) {
+  const saved = (await env.CODES.get("vinfo:" + video, "json")) || {};
+  const info = { title: saved.title || video, duration: saved.duration || null };
+  if (!info.duration) {
+    const pl = await env.VIDEOS.get(`${video}/index.m3u8`);
+    if (pl) {
+      const text = await pl.text();
+      const total = [...text.matchAll(/#EXTINF:([\d.]+)/g)].reduce((a, m) => a + parseFloat(m[1]), 0);
+      if (total > 0 && /#EXT-X-ENDLIST/.test(text)) {
+        info.duration = Math.round(total);
+        await env.CODES.put("vinfo:" + video, JSON.stringify({ ...saved, duration: info.duration }));
+      }
+    }
+  }
+  return info;
+}
+
+async function updateVideo(request, env, video) {
+  if (!VIDEO_RE.test(video)) throw new HttpError(400, "שם סרטון לא תקין");
+  const b = await readJson(request);
+  const saved = (await env.CODES.get("vinfo:" + video, "json")) || {};
+  if (b.title !== undefined) saved.title = String(b.title).trim().slice(0, 120);
+  await env.CODES.put("vinfo:" + video, JSON.stringify(saved));
+  return json({ ok: true, info: await videoInfo(env, video) });
+}
+
 async function deleteVideo(env, video) {
   if (!VIDEO_RE.test(video)) throw new HttpError(400, "שם סרטון לא תקין");
+  await env.CODES.delete("vinfo:" + video);
   let deleted = 0;
   for (;;) {
     const page = await env.VIDEOS.list({ prefix: video + "/", limit: 1000 });
@@ -560,6 +592,11 @@ async function uploadFile(request, env, video, file) {
   const len = Number(request.headers.get("Content-Length") || 0);
   if (!len) throw new HttpError(411, "חסר Content-Length");
   await env.VIDEOS.put(`${video}/${file}`, request.body);
+  if (file === "index.m3u8") {
+    // a (re)uploaded playlist: forget the cached length so it is measured again
+    const saved = await env.CODES.get("vinfo:" + video, "json");
+    if (saved && saved.duration) await env.CODES.put("vinfo:" + video, JSON.stringify({ ...saved, duration: null }));
+  }
   return json({ ok: true });
 }
 

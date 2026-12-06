@@ -16,8 +16,27 @@ async function api(path, opts = {}) {
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+const videoTitle = (name) => (videos.find((v) => v.name === name) || {}).title || name;
 const previewLink = (name) =>
-  `<a href="/watch?preview=${encodeURIComponent(name)}" target="_blank" rel="noopener" title="צפייה כמנהל (לא נספרת בסטטיסטיקה)">${esc(name)}</a>`;
+  `<a href="/watch?preview=${encodeURIComponent(name)}" target="_blank" rel="noopener" title="צפייה כמנהל (לא נספרת בסטטיסטיקה)">${esc(videoTitle(name))}</a>`;
+// 15/12/2026
+function fmtDate(d) {
+  const x = new Date(d), p = (n) => String(n).padStart(2, "0");
+  return `${p(x.getDate())}/${p(x.getMonth() + 1)}/${x.getFullYear()}`;
+}
+// "15/12/2026", or "15/12/2026 בשעה 14:00" when the code doesn't end at 23:59
+function fmtUntil(d) {
+  const x = new Date(d), p = (n) => String(n).padStart(2, "0");
+  const endOfDay = x.getHours() === 23 && x.getMinutes() === 59;
+  return fmtDate(x) + (endOfDay ? "" : ` בשעה ${p(x.getHours())}:${p(x.getMinutes())}`);
+}
+// 5400 -> "1:30 שעות", 2700 -> "45 דקות"
+function fmtLength(sec) {
+  if (!sec) return "";
+  const m = Math.round(sec / 60);
+  if (m < 60) return `${m} דקות`;
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} שעות`;
+}
 function fmt(d) {
   return d ? new Date(d).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" }) : "—";
 }
@@ -332,9 +351,17 @@ $("codesBody").addEventListener("click", async (e) => {
   try {
     switch (btn.dataset.act) {
       case "copy": {
-        const msg =
-          `שלום ${c.name},\nלצפייה בסרטון היכנס/י לקישור:\n${location.origin}/\n` +
-          `קוד הצפייה האישי שלך: ${c.code}\nהקוד בתוקף עד ${fmt(c.expires)}.`;
+        const v = videos.find((x) => x.name === c.video) || {};
+        const msg = [
+          `שלום ${c.name},`,
+          ``,
+          `שם הסרט: ${v.title || c.video}`,
+          ...(v.duration ? [`אורך: ${fmtLength(v.duration)}`] : []),
+          `זמין לצפייה עד: ${fmtUntil(c.expires)}`,
+          ``,
+          `לצפייה: ${location.origin}/`,
+          `קוד הצפייה האישי שלך: ${c.code}`,
+        ].join("\n");
         await navigator.clipboard.writeText(msg);
         toast("ההודעה הועתקה");
         return;
@@ -402,34 +429,50 @@ async function loadVideos() {
   try {
     videos = (await api("videos")).videos;
   } catch (ex) {
-    $("videosBody").innerHTML = `<tr><td colspan="4" class="error">${esc(ex.message)}</td></tr>`;
+    $("videosBody").innerHTML = `<tr><td colspan="5" class="error">${esc(ex.message)}</td></tr>`;
     return;
   }
   const sel = $("video");
   const prev = sel.value;
   sel.innerHTML = videos.length
-    ? videos.map((v) => `<option value="${esc(v.name)}">${esc(v.name)}${v.ready ? "" : " (לא מוכן)"}</option>`).join("")
+    ? videos.map((v) => `<option value="${esc(v.name)}">${esc(v.title || v.name)}${v.ready ? "" : " (לא מוכן)"}</option>`).join("")
     : '<option value="">— קודם יש להעלות סרטון —</option>';
   if (prev) sel.value = prev;
   const vf = $("vfVideo"), vprev = vf.value;
-  vf.innerHTML = '<option value="">כל הסרטונים</option>' + videos.map((v) => `<option value="${esc(v.name)}">${esc(v.name)}</option>`).join("");
+  vf.innerHTML = '<option value="">כל הסרטונים</option>' + videos.map((v) => `<option value="${esc(v.name)}">${esc(v.title || v.name)}</option>`).join("");
   vf.value = vprev;
+  if (codes.length) renderCodes(); // show film titles instead of file names
 
   $("videosBody").innerHTML = videos.length
     ? videos
         .map(
           (v) => `<tr data-video="${esc(v.name)}">
-        <td>${previewLink(v.name)}</td>
+        <td>${previewLink(v.name)}${v.title && v.title !== v.name ? `<div class="muted small" dir="ltr" style="text-align:right">${esc(v.name)}</div>` : ""}</td>
+        <td>${fmtLength(v.duration) || "—"}</td>
         <td>${v.ready ? '<span class="badge ok">מוכן לצפייה</span>' : '<span class="badge warn">חסרים קבצים</span>'}</td>
         <td>${fmt(v.uploaded)}</td>
-        <td class="actions">${v.ready ? `<a class="btn small" href="/watch?preview=${encodeURIComponent(v.name)}" target="_blank" rel="noopener">▶ צפייה</a>` : ""}<button class="danger small" data-act="del">מחק סרטון</button></td>
+        <td class="actions">${v.ready ? `<a class="btn small" href="/watch?preview=${encodeURIComponent(v.name)}" target="_blank" rel="noopener">▶ צפייה</a>` : ""}<button class="ghost small" data-act="title">שם הסרט</button><button class="danger small" data-act="del">מחק סרטון</button></td>
       </tr>`
         )
         .join("")
-    : '<tr><td colspan="4" class="muted">עדיין לא הועלו סרטונים</td></tr>';
+    : '<tr><td colspan="5" class="muted">עדיין לא הועלו סרטונים</td></tr>';
 }
 
 $("videosBody").addEventListener("click", async (e) => {
+  const tbtn = e.target.closest("button[data-act=title]");
+  if (tbtn) {
+    const name = tbtn.closest("tr").dataset.video;
+    const title = prompt("שם הסרט כפי שהצופים יראו אותו:", videoTitle(name));
+    if (title === null) return;
+    try {
+      await api("videos/" + encodeURIComponent(name), { method: "PATCH", body: JSON.stringify({ title }) });
+      await loadVideos();
+      toast("השם נשמר");
+    } catch (ex) {
+      alert(ex.message);
+    }
+    return;
+  }
   const btn = e.target.closest("button[data-act=del]");
   if (!btn) return;
   const name = btn.closest("tr").dataset.video;
@@ -527,5 +570,9 @@ $("uploadBtn").addEventListener("click", async () => {
 });
 
 // ---------------- init
-$("expires").value = toLocalInput(new Date(Date.now() + 7 * 86400e3));
+{ // default: a week from today, until the end of that day
+  const d = new Date(Date.now() + 7 * 86400e3);
+  d.setHours(23, 59, 0, 0);
+  $("expires").value = toLocalInput(d);
+}
 fetch("/api/admin/codes").then((r) => (r.ok ? showApp() : showLogin()));
