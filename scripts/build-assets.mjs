@@ -4,6 +4,7 @@
 // via [build] in wrangler.toml.
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, extname } from "node:path";
+import { createHash } from "node:crypto";
 
 const root = new URL("../public/", import.meta.url).pathname;
 const types = {
@@ -27,6 +28,17 @@ const files = {};
     }
   }
 })(root);
+
+// Cache-busting: pages are never cached, but CSS/JS/images are cached for an hour.
+// Add ?v=<content hash> to every /file reference in the HTML so that a new
+// version of the site always loads the matching new CSS/JS right away.
+const version = (f) => createHash("sha256").update(f.body ?? f.b64).digest("hex").slice(0, 10);
+for (const [path, f] of Object.entries(files)) {
+  if (!f.type.startsWith("text/html")) continue;
+  f.body = f.body.replace(/(src|href)="(\/[^"?#]+)"/g, (m, attr, ref) =>
+    files[ref] && !files[ref].type.startsWith("text/html") ? `${attr}="${ref}?v=${version(files[ref])}"` : m
+  );
+}
 
 // Served only to a logged-in admin (GET /api/admin/tool), never as a public page.
 const tool = readFileSync(new URL("./Upload-Video.bat", import.meta.url), "utf8");
