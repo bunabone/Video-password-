@@ -43,10 +43,9 @@
     wm.style.left = x + "px";
     wm.style.top = y + "px";
   }
-  wm2.style.right = "16px";
-  wm2.style.top = "12px";
+  wm2.style.display = "none"; // a single tiny mark is enough
   moveWatermark();
-  setInterval(moveWatermark, 7000);
+  setInterval(moveWatermark, 60000); // jumps (no sliding) once a minute, so nothing moves on screen
 
   // ----- video source
   const src = "/v/" + encodeURIComponent(me.video) + "/index.m3u8";

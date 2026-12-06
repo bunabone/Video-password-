@@ -105,18 +105,18 @@ button.danger:hover { background: #2a1717; }
 .stage:focus { outline: none; }
 .stage.idle { cursor: none; }
 .watermark {
+  /* deliberately tiny and faint: invisible while watching, but readable in a
+     screen recording when someone looks for it */
   position: absolute;
   pointer-events: none;
-  color: rgba(255, 255, 255, .38);
-  text-shadow: 0 0 3px rgba(0, 0, 0, .6);
-  font-size: clamp(12px, 1.6vw, 20px);
-  font-weight: 600;
+  color: rgba(255, 255, 255, .09);
+  text-shadow: 0 0 1px rgba(0, 0, 0, .12);
+  font-size: clamp(8px, .65vw, 11px);
+  font-weight: 500;
   white-space: nowrap;
-  transition: top 1.2s ease, left 1.2s ease;
   z-index: 5;
   direction: rtl;
 }
-.watermark.faint { color: rgba(255, 255, 255, .12); font-size: clamp(10px, 1.1vw, 14px); transition: none; }
 /* custom controls: shown on mouse move, hidden after 2.5s of stillness while playing */
 .controls {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 6;

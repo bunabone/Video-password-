@@ -1,195 +1,530 @@
 @echo off
-rem Video Vault - one-click tool: pick a video, it converts, encrypts and uploads it.
-rem Double-click this file, or drag a video file onto it.
+rem Frames Productions - film uploader. Double-click: a window opens where you
+rem choose (or drag in) the film, type the name viewers will see, and upload.
+rem The film is converted, encrypted and uploaded; a bar shows the progress.
 setlocal
 set "SELF=%~f0"
 set "VIDEO=%~1"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:SELF); Invoke-Expression $s.Substring($s.IndexOf('#PS'+'-START'))"
-echo.
-pause
+powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -Command "try { $s=[IO.File]::ReadAllText($env:SELF); Invoke-Expression $s.Substring($s.IndexOf('#PS'+'-START')) } catch { Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.MessageBox]::Show('The uploader could not start. Please send a screenshot of this message.' + [Environment]::NewLine + [Environment]::NewLine + $_.ToString(), 'Frames Productions uploader') | Out-Null }"
 exit /b
 #PS-START
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Net.Http
+[System.Windows.Forms.Application]::EnableVisualStyles()
+
 $Site = '__SITE_URL__'
 $AppDir = Join-Path $env:LOCALAPPDATA 'VideoVault'
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
 $PwFile = Join-Path $AppDir 'admin.pw'
+$ws = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 
-function Fail($msg) {
-  Write-Host ''
-  Write-Host "ERROR: $msg" -ForegroundColor Red
-  exit 1
+# Keeps the computer awake while converting/uploading.
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class VVPower { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }
+'@
+
+# All changing state lives in one table (event handlers can then update it safely).
+$S = @{ Phase = 'idle'; File = $null; Existing = @() }
+
+# ------------------------------------------------------------------ look
+$cBg = [Drawing.Color]::FromArgb(15, 17, 21)
+$cPanel = [Drawing.Color]::FromArgb(32, 36, 45)
+$cText = [Drawing.Color]::FromArgb(232, 234, 239)
+$cMuted = [Drawing.Color]::FromArgb(154, 161, 174)
+$cAccent = [Drawing.Color]::FromArgb(21, 151, 214)
+$cOk = [Drawing.Color]::FromArgb(62, 207, 142)
+$cErr = [Drawing.Color]::FromArgb(239, 91, 91)
+$fNormal = New-Object Drawing.Font('Segoe UI', 10)
+$fBig = New-Object Drawing.Font('Segoe UI', 14, [Drawing.FontStyle]::Bold)
+$fPct = New-Object Drawing.Font('Segoe UI', 20, [Drawing.FontStyle]::Bold)
+$W = 560
+
+function New-Ctl($type, $y, $h, $text) {
+  $c = New-Object "System.Windows.Forms.$type"
+  $c.Location = New-Object Drawing.Point(20, $y)
+  $c.Size = New-Object Drawing.Size(($W - 40), $h)
+  if ($text) { $c.Text = $text }
+  $c.Font = $fNormal
+  $c.ForeColor = $cText
+  return $c
 }
 
+$form = New-Object Windows.Forms.Form
+$form.Text = 'Frames Productions - העלאת סרט'
+$form.ClientSize = New-Object Drawing.Size($W, 590)
+$form.StartPosition = 'CenterScreen'
+$form.FormBorderStyle = 'FixedSingle'
+$form.MaximizeBox = $false
+$form.BackColor = $cBg
+$form.RightToLeft = 'Yes'
+$form.RightToLeftLayout = $true
+$form.AllowDrop = $true
+$form.TopMost = $true
+
+$logo = New-Ctl 'PictureBox' 10 105
+$logo.SizeMode = 'Zoom'
+try {
+  $wc = New-Object Net.WebClient
+  $logo.Image = [Drawing.Image]::FromStream((New-Object IO.MemoryStream(, $wc.DownloadData("$Site/logo.png"))))
+} catch {}
+
+$title = New-Ctl 'Label' 120 32 'העלאת סרט לאתר'
+$title.Font = $fBig
+$title.TextAlign = 'MiddleCenter'
+
+$drop = New-Ctl 'Label' 160 110 "גררו לכאן את קובץ הסרט`nאו לחצו כאן כדי לבחור אותו"
+$drop.TextAlign = 'MiddleCenter'
+$drop.BackColor = $cPanel
+$drop.Cursor = 'Hand'
+$drop.AllowDrop = $true
+$drop.Add_Paint({
+  param($sender, $e)
+  $pen = New-Object Drawing.Pen($cMuted, 2)
+  $pen.DashStyle = 'Dash'
+  $e.Graphics.DrawRectangle($pen, 1, 1, $sender.Width - 3, $sender.Height - 3)
+  $pen.Dispose()
+})
+
+$nameLbl = New-Ctl 'Label' 284 22 'שם הסרט, כפי שהצופים יראו אותו'
+$nameLbl.ForeColor = $cMuted
+$nameBox = New-Ctl 'TextBox' 308 30
+$nameBox.Font = New-Object Drawing.Font('Segoe UI', 11)
+$nameBox.BackColor = $cPanel
+$nameBox.BorderStyle = 'FixedSingle'
+
+$go = New-Ctl 'Button' 352 44 'העלאה'
+$go.Font = New-Object Drawing.Font('Segoe UI', 11, [Drawing.FontStyle]::Bold)
+$go.FlatStyle = 'Flat'
+$go.FlatAppearance.BorderSize = 0
+$go.BackColor = $cAccent
+$go.ForeColor = [Drawing.Color]::White
+$go.Cursor = 'Hand'
+$go.Enabled = $false
+
+$bar = New-Ctl 'ProgressBar' 412 22
+$bar.Style = 'Continuous'
+$bar.Maximum = 1000
+$bar.RightToLeftLayout = $true
+$bar.Visible = $false
+
+$pct = New-Ctl 'Label' 440 40 ''
+$pct.Font = $fPct
+$pct.TextAlign = 'MiddleCenter'
+
+$status = New-Ctl 'Label' 482 50 'מתחבר לאתר...'
+$status.ForeColor = $cMuted
+$status.TextAlign = 'TopCenter'
+
+$openAdmin = New-Ctl 'Button' 538 40 'פתיחת דף הניהול ליצירת קודים'
+$openAdmin.FlatStyle = 'Flat'
+$openAdmin.FlatAppearance.BorderColor = $cMuted
+$openAdmin.Visible = $false
+$openAdmin.Add_Click({ Start-Process "$Site/admin" })
+
+$form.Controls.AddRange(@($logo, $title, $drop, $nameLbl, $nameBox, $go, $bar, $pct, $status, $openAdmin))
+
+function Say($text, $color) {
+  $status.Text = $text
+  if ($color) { $status.ForeColor = $color } else { $status.ForeColor = $cMuted }
+  [Windows.Forms.Application]::DoEvents()
+}
+function Show-Error($text) {
+  Say $text $cErr
+  [Windows.Forms.MessageBox]::Show($form, $text, 'העלאת סרט', 'OK', 'Error', 'Button1', 'RtlReading,RightAlign') | Out-Null
+}
+function Set-Busy($busy) {
+  $drop.Enabled = -not $busy
+  $nameBox.Enabled = -not $busy
+  $go.Enabled = (-not $busy) -and $S.File -and $nameBox.Text.Trim()
+}
+function Fmt-Gb($b) { '{0:N2} GB' -f ($b / 1GB) }
+function Fmt-Left($sec) {
+  if ($sec -lt 60) { return 'פחות מדקה' }
+  $m = [int][Math]::Round($sec / 60)
+  if ($m -lt 60) { return "$m דקות" }
+  return ('{0}:{1:00} שעות' -f [Math]::Floor($m / 60), ($m % 60))
+}
+function Set-Progress($fraction, $stage, $detail) {
+  $f = [Math]::Max(0, [Math]::Min(1, $fraction))
+  $bar.Visible = $true
+  $bar.Value = [int]($f * 1000)
+  $pct.Text = ('{0}%' -f [int][Math]::Floor($f * 100))
+  Say "$stage`n$detail"
+}
+function Left-Text($fraction, $since) {
+  $el = ((Get-Date) - $since).TotalSeconds
+  if ($fraction -lt 0.01 -or $el -lt 5) { return 'מחשב כמה זמן נשאר...' }
+  return 'נותרו בערך ' + (Fmt-Left ($el * (1 - $fraction) / $fraction))
+}
+
+# ------------------------------------------------------------------ password / login
 function Unprotect($sec) {
   $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
   try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) }
   finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
 }
-
-$ws = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-
 function Try-Login($pw) {
-  $body = @{ password = $pw } | ConvertTo-Json -Compress
+  $body = [Text.Encoding]::UTF8.GetBytes((@{ password = $pw } | ConvertTo-Json -Compress))
   try {
-    Invoke-RestMethod -Uri "$Site/api/admin/login" -Method Post -Body $body -ContentType 'application/json' -WebSession $ws | Out-Null
+    Invoke-RestMethod -Uri "$Site/api/admin/login" -Method Post -Body $body -ContentType 'application/json; charset=utf-8' -WebSession $ws | Out-Null
     return $true
   } catch {
     if ($_.Exception.Response -and ([int]$_.Exception.Response.StatusCode -eq 401)) { return $false }
-    Fail "Could not reach the site ($Site): $($_.Exception.Message)"
+    throw "אין חיבור לאתר ($Site). בדקו את החיבור לאינטרנט ונסו שוב."
   }
 }
-
-Write-Host '=== Video Vault uploader ===' -ForegroundColor Cyan
-
-if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-  Fail 'ffmpeg is not installed. In PowerShell run:  winget install Gyan.FFmpeg   then close this window and open the tool again.'
+function Ask-Password($msg) {
+  $d = New-Object Windows.Forms.Form
+  $d.Text = 'סיסמת מנהל'
+  $d.ClientSize = New-Object Drawing.Size(400, 170)
+  $d.StartPosition = 'CenterParent'
+  $d.FormBorderStyle = 'FixedDialog'
+  $d.MaximizeBox = $false; $d.MinimizeBox = $false
+  $d.RightToLeft = 'Yes'; $d.RightToLeftLayout = $true
+  $d.BackColor = $cBg
+  $l = New-Object Windows.Forms.Label
+  $l.Text = $msg; $l.Font = $fNormal; $l.ForeColor = $cText
+  $l.Location = New-Object Drawing.Point(20, 15); $l.Size = New-Object Drawing.Size(360, 45)
+  $t = New-Object Windows.Forms.TextBox
+  $t.UseSystemPasswordChar = $true; $t.Font = New-Object Drawing.Font('Segoe UI', 11)
+  $t.RightToLeft = 'No'
+  $t.Location = New-Object Drawing.Point(20, 65); $t.Size = New-Object Drawing.Size(360, 30)
+  $ok = New-Object Windows.Forms.Button
+  $ok.Text = 'אישור'; $ok.DialogResult = 'OK'; $ok.Font = $fNormal
+  $ok.FlatStyle = 'Flat'; $ok.FlatAppearance.BorderSize = 0; $ok.BackColor = $cAccent; $ok.ForeColor = [Drawing.Color]::White
+  $ok.Location = New-Object Drawing.Point(20, 115); $ok.Size = New-Object Drawing.Size(170, 36)
+  $no = New-Object Windows.Forms.Button
+  $no.Text = 'ביטול'; $no.DialogResult = 'Cancel'; $no.Font = $fNormal; $no.ForeColor = $cText; $no.FlatStyle = 'Flat'
+  $no.Location = New-Object Drawing.Point(210, 115); $no.Size = New-Object Drawing.Size(170, 36)
+  $d.Controls.AddRange(@($l, $t, $ok, $no))
+  $d.AcceptButton = $ok; $d.CancelButton = $no
+  $d.TopMost = $true
+  if ($d.ShowDialog($form) -ne 'OK') { return $null }
+  return $t.Text
+}
+function Login {
+  if (Test-Path $PwFile) {
+    try {
+      $saved = ConvertTo-SecureString ((Get-Content -Raw $PwFile).Trim())
+      if (Try-Login (Unprotect $saved)) { return $true }
+    } catch { if ("$_" -like '*אין חיבור*') { throw } }
+  }
+  $msg = 'הקלידו את סיסמת המנהל של האתר. היא תישמר במחשב הזה ולא תתבקש שוב.'
+  while ($true) {
+    $pw = Ask-Password $msg
+    if ($null -eq $pw) { return $false }
+    if (-not $pw) { continue }
+    if (Try-Login $pw) {
+      $sec = ConvertTo-SecureString $pw -AsPlainText -Force
+      ($sec | ConvertFrom-SecureString) | Set-Content -Path $PwFile -Encoding ASCII
+      return $true
+    }
+    $msg = 'הסיסמה שגויה. נסו שוב.'
+  }
+}
+function Refresh-Existing {
+  $S.Existing = @((Invoke-RestMethod -Uri "$Site/api/admin/videos" -WebSession $ws).videos | ForEach-Object { $_.name })
 }
 
-# ---- 1. which video
-$InFile = $env:VIDEO
-if (-not $InFile) {
-  Write-Host 'A window opens to choose the video. If you do not see it, look for it in the taskbar.'
-  Add-Type -AssemblyName System.Windows.Forms
-  Add-Type -AssemblyName System.Drawing
-  # An invisible always-on-top owner window forces the picker to appear in front of this console.
-  $owner = New-Object System.Windows.Forms.Form
-  $owner.TopMost = $true
-  $owner.ShowInTaskbar = $false
-  $owner.StartPosition = 'Manual'
-  $owner.Location = New-Object System.Drawing.Point(-3000, -3000)
-  $owner.Size = New-Object System.Drawing.Size(1, 1)
-  $owner.Show()
-  $owner.Activate()
-  $dlg = New-Object System.Windows.Forms.OpenFileDialog
-  $dlg.Title = 'Choose the video to upload'
-  $dlg.Filter = 'Videos, or index.m3u8 of a converted folder|*.mp4;*.mov;*.mkv;*.avi;*.m4v;*.wmv;*.webm;*.mts;*.m2ts;index.m3u8|All files|*.*'
-  $res = $dlg.ShowDialog($owner)
-  $owner.Dispose()
-  if ($res -ne [System.Windows.Forms.DialogResult]::OK) { exit 0 }
-  $InFile = $dlg.FileName
-}
-if (-not (Test-Path -LiteralPath $InFile)) { Fail "File not found: $InFile" }
-$fi = Get-Item -LiteralPath $InFile
-Write-Host ("Video: {0}  ({1:N2} GB)" -f $fi.Name, ($fi.Length / 1GB))
-
-# ---- 2. log in (password is asked once, then stored encrypted for this Windows user)
-$ok = $false
-if (Test-Path $PwFile) {
-  try {
-    $saved = ConvertTo-SecureString ((Get-Content -Raw $PwFile).Trim())
-    $ok = Try-Login (Unprotect $saved)
-  } catch { $ok = $false }
-}
-while (-not $ok) {
-  $sec = Read-Host 'Admin password (nothing shows while you type or paste; asked only once)' -AsSecureString
-  $pw = Unprotect $sec
-  if (-not $pw) { continue }
-  $ok = Try-Login $pw
-  if ($ok) {
-    ($sec | ConvertFrom-SecureString) | Set-Content -Path $PwFile -Encoding ASCII
-    Write-Host 'Password saved on this computer.' -ForegroundColor Green
+# ------------------------------------------------------------------ choosing the file
+function Pick-File($path) {
+  if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+  $fi = Get-Item -LiteralPath $path
+  $S.File = $fi
+  $S.Prepared = ($fi.Name -ieq 'index.m3u8') -and (Test-Path -LiteralPath (Join-Path $fi.DirectoryName 'enc.key'))
+  if ($S.Prepared) {
+    $drop.Text = "תיקייה מוכנה: $($fi.Directory.Name)`n(לחצו כדי להחליף)"
+    if (-not $nameBox.Text.Trim()) { $nameBox.Text = $fi.Directory.Name }
   } else {
-    Write-Host 'Wrong password, try again.' -ForegroundColor Yellow
+    $drop.Text = "$($fi.Name)`n$(Fmt-Gb $fi.Length)   ·   לחצו כדי להחליף"
+    $nameBox.Text = [IO.Path]::GetFileNameWithoutExtension($fi.Name)
   }
+  $drop.ForeColor = $cText
+  $pct.Text = ''; $bar.Visible = $false; $openAdmin.Visible = $false
+  Say 'בדקו את שם הסרט ולחצו "העלאה".'
+  Set-Busy $false
+  $nameBox.Focus() | Out-Null
+  $nameBox.SelectAll()
+}
+$drop.Add_Click({
+  $dlg = New-Object Windows.Forms.OpenFileDialog
+  $dlg.Title = 'בחירת הסרט להעלאה'
+  $dlg.Filter = 'קובצי וידאו|*.mp4;*.mov;*.mkv;*.avi;*.m4v;*.wmv;*.webm;*.mts;*.m2ts;index.m3u8|כל הקבצים|*.*'
+  if ($dlg.ShowDialog($form) -eq 'OK') { Pick-File $dlg.FileName }
+})
+$onDragEnter = {
+  param($sender, $e)
+  if ($S.Phase -eq 'idle' -and $e.Data.GetDataPresent([Windows.Forms.DataFormats]::FileDrop)) {
+    $e.Effect = 'Copy'; $drop.BackColor = [Drawing.Color]::FromArgb(20, 60, 85)
+  } else { $e.Effect = 'None' }
+}
+$onDragLeave = { $drop.BackColor = $cPanel }
+$onDragDrop = {
+  param($sender, $e)
+  $drop.BackColor = $cPanel
+  $files = $e.Data.GetData([Windows.Forms.DataFormats]::FileDrop)
+  if ($files -and $files.Count) { Pick-File $files[0] }
+}
+foreach ($c in @($form, $drop)) { $c.Add_DragEnter($onDragEnter); $c.Add_DragLeave($onDragLeave); $c.Add_DragDrop($onDragDrop) }
+$nameBox.Add_TextChanged({ Set-Busy ($S.Phase -ne 'idle') })
+
+# ------------------------------------------------------------------ the work
+function Slug($text) {
+  $b = $text.ToLower() -replace '[^a-z0-9_-]+', '-' -replace '^[-_]+|[-_]+$', ''
+  if ($b.Length -gt 30) { $b = $b.Substring(0, 30).TrimEnd('-', '_') }
+  if (-not $b) { $b = 'film-' + (Get-Date -Format 'yyyyMMdd') }
+  $n = $b; $i = 2
+  while ($S.Existing -contains $n) { $n = "$b-$i"; $i++ }
+  return $n
+}
+function Q([string]$a) {
+  if ($a -notmatch '[\s"]') { return $a }
+  return '"' + ($a -replace '"', '\"') + '"'
 }
 
-# ---- 3. work folder (a finished conversion of the same file is reused after an interrupted upload)
-$existing = @((Invoke-RestMethod -Uri "$Site/api/admin/videos" -WebSession $ws).videos | ForEach-Object { $_.name })
-# An already-converted folder (index.m3u8 + enc.key next to it) is uploaded as-is.
-$Prepared = ($fi.Name -ieq 'index.m3u8') -and (Test-Path -LiteralPath (Join-Path $fi.DirectoryName 'enc.key'))
-if ($Prepared) {
-  $Work = $fi.DirectoryName
-  $base = $fi.Directory.Name.ToLower() -replace '[^a-z0-9_-]+', '-' -replace '^[-_]+|[-_]+$', ''
-  if ($base.Length -gt 30) { $base = $base.Substring(0, 30).TrimEnd('-', '_') }
-  if (-not $base) { $base = 'video' }
-  $Name = $base
-  $i = 2
-  while ($existing -contains $Name) { $Name = "$base-$i"; $i++ }
-  Write-Host "Already converted folder: uploading it as '$Name' without converting again." -ForegroundColor Green
-} else {
-$sha = [Security.Cryptography.SHA1]::Create()
-$hashBytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$($fi.FullName)|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"))
-$hash = (([BitConverter]::ToString($hashBytes) -replace '-', '').Substring(0, 10)).ToLower()
-$Work = Join-Path $AppDir "work\$hash"
-$Marker = Join-Path $Work 'converted.txt'
+function Start-Work {
+  $fi = $S.File
+  $S.Title = $nameBox.Text.Trim()
+  Set-Busy $true
+  $openAdmin.Visible = $false
+  try { Refresh-Existing } catch { Show-Error 'אין חיבור לאתר. בדקו את החיבור לאינטרנט ונסו שוב.'; Set-Busy $false; return }
+  [VVPower]::SetThreadExecutionState(0x80000001) | Out-Null
 
-if (Test-Path $Marker) {
-  $Name = (Get-Content -Raw $Marker).Trim()
-  Write-Host "Found an earlier conversion of this file, skipping straight to upload as '$Name'." -ForegroundColor Green
-} else {
-  $base = [IO.Path]::GetFileNameWithoutExtension($fi.Name).ToLower() -replace '[^a-z0-9_-]+', '-' -replace '^[-_]+|[-_]+$', ''
-  if ($base.Length -gt 30) { $base = $base.Substring(0, 30).TrimEnd('-', '_') }
-  if (-not $base) { $base = 'video' }
-  $Name = $base
-  $i = 2
-  while ($existing -contains $Name) { $Name = "$base-$i"; $i++ }
+  if ($S.Prepared) {
+    $S.Work = $fi.DirectoryName
+    $S.Name = Slug $fi.Directory.Name
+    Start-Upload
+    return
+  }
+  $sha = [Security.Cryptography.SHA1]::Create()
+  $hb = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$($fi.FullName)|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"))
+  $S.Work = Join-Path $AppDir ('work\' + (([BitConverter]::ToString($hb) -replace '-', '').Substring(0, 10)).ToLower())
+  $S.Marker = Join-Path $S.Work 'converted.txt'
+  if (Test-Path $S.Marker) {
+    # converted earlier (the upload was interrupted): go straight to uploading
+    $S.Name = (Get-Content -Raw $S.Marker).Trim()
+    Start-Upload
+    return
+  }
+  $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue
+  $fp = Get-Command ffprobe -ErrorAction SilentlyContinue
+  if (-not $ff -or -not $fp) {
+    Show-Error "התוכנה ffmpeg לא מותקנת במחשב, והיא נדרשת להכנת הסרט.`nפתחו PowerShell והריצו:  winget install Gyan.FFmpeg`nואז פתחו את הכלי מחדש."
+    Stop-Work; return
+  }
+  $S.Name = Slug ([IO.Path]::GetFileNameWithoutExtension($fi.Name))
+  if (Test-Path $S.Work) { Remove-Item -Recurse -Force $S.Work }
+  New-Item -ItemType Directory -Force -Path $S.Work | Out-Null
 
-  # ---- 4. convert to encrypted HLS
-  if (Test-Path $Work) { Remove-Item -Recurse -Force $Work }
-  New-Item -ItemType Directory -Force -Path $Work | Out-Null
+  $ErrorActionPreference = 'Continue'
+  $dur = & $fp.Source -v error -show_entries format=duration -of 'default=nw=1:nk=1' $fi.FullName 2>$null | Select-Object -First 1
+  $ErrorActionPreference = 'Stop'
+  $d = 0.0
+  [void][double]::TryParse("$dur", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)
+  $S.Dur = $d
+  if ($S.Dur -le 0) { Show-Error 'לא הצלחתי לקרוא את הקובץ. ודאו שזה קובץ וידאו תקין.'; Stop-Work; return }
+
   $keyBytes = New-Object byte[] 16
   [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($keyBytes)
-  $KeyFile = Join-Path $Work 'enc.key'
-  [IO.File]::WriteAllBytes($KeyFile, $keyBytes)
-  $Info = Join-Path $Work 'keyinfo.txt'
-  [IO.File]::WriteAllText($Info, "key`n$KeyFile`n", (New-Object Text.UTF8Encoding($false)))
+  $keyFile = Join-Path $S.Work 'enc.key'
+  [IO.File]::WriteAllBytes($keyFile, $keyBytes)
+  [IO.File]::WriteAllText((Join-Path $S.Work 'keyinfo.txt'), "key`n$keyFile`n", (New-Object Text.UTF8Encoding($false)))
 
-  Write-Host ''
-  Write-Host 'Converting. This is the long part (about the length of the video). Do not close this window or let the computer sleep.' -ForegroundColor Cyan
   $ffArgs = @(
-    '-hide_banner', '-y', '-i', $InFile,
+    '-hide_banner', '-nostats', '-y', '-i', $fi.FullName,
     '-map', '0:v:0', '-map', '0:a:0?',
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '21', '-maxrate', '6M', '-bufsize', '12M', '-pix_fmt', 'yuv420p',
     '-vf', "scale=-2:'min(1080,ih)'",
     '-force_key_frames', 'expr:gte(t,n_forced*6)',
     '-c:a', 'aac', '-b:a', '160k', '-ac', '2',
     '-f', 'hls', '-hls_time', '6', '-hls_playlist_type', 'vod', '-hls_flags', 'independent_segments',
-    '-hls_key_info_file', $Info,
-    '-hls_segment_filename', (Join-Path $Work 'seg_%05d.ts'),
-    (Join-Path $Work 'index.m3u8')
+    '-hls_key_info_file', 'keyinfo.txt',
+    '-hls_segment_filename', 'seg_%05d.ts',
+    '-progress', 'progress.txt',
+    'index.m3u8'
   )
-  $ErrorActionPreference = 'Continue'
-  & ffmpeg @ffArgs
-  $code = $LASTEXITCODE
-  $ErrorActionPreference = 'Stop'
-  if ($code -ne 0) { Fail 'The conversion failed (see the messages above).' }
-  Remove-Item -Force $Info
-  Set-Content -Path $Marker -Value $Name -Encoding ASCII
-}
+  $psi = New-Object Diagnostics.ProcessStartInfo($ff.Source)
+  $psi.Arguments = ($ffArgs | ForEach-Object { Q $_ }) -join ' '
+  $psi.WorkingDirectory = $S.Work
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.EnvironmentVariables['FFREPORT'] = 'file=ffmpeg-log.txt:level=16'
+  $S.Proc = [Diagnostics.Process]::Start($psi)
+  $S.Since = Get-Date
+  $S.Phase = 'convert'
+  Set-Progress 0 'שלב 1 מתוך 2: הכנת הסרט (המרה והצפנה)' 'זה השלב הארוך. אפשר להמשיך לעבוד במחשב, רק לא לסגור את החלון.'
 }
 
-# ---- 5. upload (segments first, the playlist last, so the video only becomes "ready" when complete)
-$segs = @(Get-ChildItem -LiteralPath $Work -File | Where-Object { $_.Name -like '*.ts' } | Sort-Object Name | ForEach-Object { $_.FullName })
-$all = $segs + (Join-Path $Work 'enc.key') + (Join-Path $Work 'index.m3u8')
-$total = 0
-foreach ($f in $all) { $total += (Get-Item -LiteralPath $f).Length }
-Write-Host ''
-Write-Host ("Uploading '{0}': {1} files, {2:N2} GB" -f $Name, $all.Count, ($total / 1GB)) -ForegroundColor Cyan
-
-$sent = 0
-$n = 0
-foreach ($f in $all) {
-  $leaf = Split-Path $f -Leaf
-  $uri = "$Site/api/admin/upload/$Name/$leaf"
-  for ($try = 1; ; $try++) {
+function Read-Tail($path, $n) {
+  try {
+    $fs = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
     try {
-      Invoke-WebRequest -Uri $uri -Method Put -InFile $f -WebSession $ws -UseBasicParsing | Out-Null
-      break
-    } catch {
-      if ($try -ge 4) { Fail "Upload of $leaf failed: $($_.Exception.Message)`nRun the tool again and pick the same video: it will continue without converting again." }
-      Start-Sleep -Seconds (2 * $try)
-    }
-  }
-  $sent += (Get-Item -LiteralPath $f).Length
-  $n++
-  Write-Progress -Activity "Uploading $Name" -Status ("{0} / {1} files - {2:N2} / {3:N2} GB" -f $n, $all.Count, ($sent / 1GB), ($total / 1GB)) -PercentComplete ([int](100 * $sent / $total))
+      $start = [Math]::Max(0, $fs.Length - $n)
+      [void]$fs.Seek($start, 'Begin')
+      $buf = New-Object byte[] ([int]($fs.Length - $start))
+      [void]$fs.Read($buf, 0, $buf.Length)
+      return [Text.Encoding]::UTF8.GetString($buf)
+    } finally { $fs.Dispose() }
+  } catch { return '' }
 }
-Write-Progress -Activity "Uploading $Name" -Completed
 
-if (-not $Prepared) { Remove-Item -Recurse -Force $Work }  # never delete a folder the user picked
-Write-Host ''
-Write-Host "DONE. The video is on the site as '$Name'." -ForegroundColor Green
-Write-Host 'Opening the admin page: go to the codes tab to create viewer codes.'
-Start-Process "$Site/admin"
+function Tick-Convert {
+  $t = Read-Tail (Join-Path $S.Work 'progress.txt') 4000
+  $m = [regex]::Matches($t, 'out_time_(?:us|ms)=(\d+)')   # both are microseconds
+  $f = 0.0
+  if ($m.Count) { $f = ([double]$m[$m.Count - 1].Groups[1].Value) / 1e6 / $S.Dur }
+  if (-not $S.Proc.HasExited) {
+    Set-Progress $f 'שלב 1 מתוך 2: הכנת הסרט (המרה והצפנה)' (Left-Text $f $S.Since)
+    return
+  }
+  if ($S.Proc.ExitCode -ne 0) {
+    $log = Read-Tail (Join-Path $S.Work 'ffmpeg-log.txt') 600
+    Stop-Work
+    Show-Error "הכנת הסרט נכשלה.`n$log"
+    return
+  }
+  Remove-Item -Force (Join-Path $S.Work 'keyinfo.txt') -ErrorAction SilentlyContinue
+  Set-Content -Path $S.Marker -Value $S.Name -Encoding ASCII
+  Start-Upload
+}
+
+$handler = New-Object Net.Http.HttpClientHandler
+$handler.CookieContainer = $ws.Cookies
+$http = New-Object Net.Http.HttpClient($handler)
+$http.Timeout = [TimeSpan]::FromMinutes(10)
+
+function Start-Upload {
+  $segs = @(Get-ChildItem -LiteralPath $S.Work -File | Where-Object { $_.Name -like '*.ts' } | Sort-Object Name)
+  $S.Queue = New-Object Collections.ArrayList
+  foreach ($x in $segs) { [void]$S.Queue.Add(@{ Path = $x.FullName; Size = $x.Length; Try = 1 }) }
+  $k = Get-Item -LiteralPath (Join-Path $S.Work 'enc.key')
+  [void]$S.Queue.Add(@{ Path = $k.FullName; Size = $k.Length; Try = 1 })
+  $p = Get-Item -LiteralPath (Join-Path $S.Work 'index.m3u8')
+  $S.Last = @{ Path = $p.FullName; Size = $p.Length; Try = 1 }   # the playlist goes last
+  $S.Total = $p.Length
+  foreach ($x in $S.Queue) { $S.Total += $x.Size }
+  $S.Sent = 0
+  $S.Active = New-Object Collections.ArrayList
+  $S.Since = Get-Date
+  $S.Phase = 'upload'
+  Set-Progress 0 'שלב 2 מתוך 2: העלאה לאתר' ('0 מתוך ' + (Fmt-Gb $S.Total))
+}
+
+function Start-Put($item) {
+  $bytes = [IO.File]::ReadAllBytes($item.Path)
+  $content = [Net.Http.ByteArrayContent]::new($bytes)
+  $uri = "$Site/api/admin/upload/$($S.Name)/" + [IO.Path]::GetFileName($item.Path)
+  $item.Task = $http.PutAsync($uri, $content)
+  [void]$S.Active.Add($item)
+}
+
+function Tick-Upload {
+  foreach ($item in @($S.Active)) {
+    if (-not $item.Task.IsCompleted) { continue }
+    $S.Active.Remove($item)
+    $good = ($item.Task.Status -eq 'RanToCompletion') -and $item.Task.Result.IsSuccessStatusCode
+    if ($good) { $S.Sent += $item.Size; continue }
+    if ($item.Task.Status -eq 'RanToCompletion' -and [int]$item.Task.Result.StatusCode -eq 401) {
+      try { if (Login) { $item.Try++; [void]$S.Queue.Insert(0, $item); continue } } catch {}
+    }
+    if ($item.Try -ge 5) {
+      Stop-Work
+      Show-Error "ההעלאה נעצרה בגלל בעיית חיבור.`nלחצו שוב על ""העלאה"" עם אותו קובץ: הכלי ימשיך בלי להכין את הסרט מחדש."
+      return
+    }
+    $item.Try++
+    [void]$S.Queue.Add($item)
+  }
+  while ($S.Active.Count -lt 3 -and $S.Queue.Count -gt 0) {
+    $next = $S.Queue[0]; $S.Queue.RemoveAt(0)
+    Start-Put $next
+  }
+  $f = $S.Sent / [double]$S.Total
+  Set-Progress $f 'שלב 2 מתוך 2: העלאה לאתר' ((Fmt-Gb $S.Sent) + ' מתוך ' + (Fmt-Gb $S.Total) + '   ·   ' + (Left-Text $f $S.Since))
+  if ($S.Active.Count -eq 0 -and $S.Queue.Count -eq 0) {
+    if ($S.Last) { [void]$S.Queue.Add($S.Last); $S.Last = $null; return }
+    Finish-Work
+  }
+}
+
+function Finish-Work {
+  $S.Phase = 'idle'
+  $timer.Stop()
+  [VVPower]::SetThreadExecutionState(0x80000000) | Out-Null
+  $titleOk = $true
+  try {
+    $body = [Text.Encoding]::UTF8.GetBytes((@{ title = $S.Title } | ConvertTo-Json -Compress))
+    Invoke-RestMethod -Uri "$Site/api/admin/videos/$($S.Name)" -Method Patch -Body $body -ContentType 'application/json; charset=utf-8' -WebSession $ws | Out-Null
+  } catch { $titleOk = $false }
+  if (-not $S.Prepared) { Remove-Item -Recurse -Force $S.Work -ErrorAction SilentlyContinue }
+  Set-Progress 1 '' ''
+  $msg = "הסרט ""$($S.Title)"" עלה לאתר ומוכן לצפייה."
+  if (-not $titleOk) { $msg += "`nאת שם הסרט לא הצלחתי לשמור: אפשר לקבוע אותו בדף הניהול." }
+  Say $msg $cOk
+  $openAdmin.Visible = $true
+  $S.File = $null
+  $drop.Text = "גררו לכאן את קובץ הסרט`nאו לחצו כאן כדי לבחור אותו"
+  $drop.ForeColor = $cText
+  Set-Busy $false
+}
+
+function Stop-Work {
+  $S.Phase = 'idle'
+  $timer.Stop()
+  [VVPower]::SetThreadExecutionState(0x80000000) | Out-Null
+  if ($S.Proc -and -not $S.Proc.HasExited) { try { $S.Proc.Kill() } catch {} }
+  $S.Proc = $null
+  $pct.Text = ''; $bar.Visible = $false
+  Set-Busy $false
+}
+
+$timer = New-Object Windows.Forms.Timer
+$timer.Interval = 400
+$timer.Add_Tick({
+  if ($S.InTick) { return }   # a message box is open inside a tick: don't run another one
+  $S.InTick = $true
+  try {
+    if ($S.Phase -eq 'convert') { Tick-Convert }
+    elseif ($S.Phase -eq 'upload') { Tick-Upload }
+  } catch {
+    Stop-Work
+    Show-Error ("שגיאה: " + $_.Exception.Message)
+  } finally { $S.InTick = $false }
+})
+$go.Add_Click({
+  if (-not $S.File -or -not $nameBox.Text.Trim()) { return }
+  try { Start-Work } catch { Show-Error ("שגיאה: " + $_.Exception.Message); Stop-Work; return }
+  if ($S.Phase -ne 'idle') { $timer.Start() }
+})
+
+$form.Add_FormClosing({
+  param($sender, $e)
+  if ($S.Phase -ne 'idle') {
+    $a = [Windows.Forms.MessageBox]::Show($form, "לעצור את ההעלאה?`nאם תעצרו, אפשר להמשיך אחר כך: פותחים שוב את הכלי ובוחרים את אותו קובץ.", 'העלאת סרט', 'YesNo', 'Warning', 'Button2', 'RtlReading,RightAlign')
+    if ($a -ne 'Yes') { $e.Cancel = $true; return }
+    Stop-Work
+  }
+})
+
+$form.Add_Shown({
+  $form.Activate()
+  $form.TopMost = $false
+  try {
+    if (-not (Login)) { $form.Close(); return }
+    Say 'מחובר. בחרו את הסרט להעלאה.'
+    if ($env:VIDEO) { Pick-File $env:VIDEO }
+  } catch {
+    Show-Error ("$($_.Exception.Message)")
+    $form.Close()
+  }
+})
+
+try {
+  [Windows.Forms.Application]::Run($form)
+} catch {
+  [Windows.Forms.MessageBox]::Show("שגיאה לא צפויה: $($_.Exception.Message)", 'העלאת סרט') | Out-Null
+}
