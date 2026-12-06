@@ -255,12 +255,20 @@
   });
 
   // ================================================================ viewing log
-  // Counts seconds actually played (seeking doesn't count).
-  let viewId = null, starting = false, pending = 0, lastT = null;
-  const pieces = new Set(); // 10-second pieces of the film played since the last ping
+  // Counts only real, continuous playback. A "run" is one uninterrupted stretch of
+  // playing: the video position must move in step with the clock. Dragging the
+  // progress bar (or any jump/stall) ends the run, and a run only counts pieces
+  // of the film once it has lasted RUN_MIN seconds, so skimming the bar counts nothing.
+  const RUN_MIN = 3;
+  let viewId = null, starting = false, pending = 0, run = null;
+  const pieces = new Set(); // 10-second pieces of the film actually played since the last ping
   const dur = () => (Number.isFinite(video.duration) ? video.duration : null);
+  const startRun = () => {
+    const t = video.currentTime;
+    run = { t0: t, w0: performance.now(), last: t, buf: new Set(), ok: false };
+  };
   video.addEventListener("playing", async () => {
-    lastT = video.currentTime;
+    startRun();
     if (viewId || starting || previewVideo) return; // admin previews are never logged
     starting = true;
     try {
@@ -273,17 +281,27 @@
     } catch {}
   });
   video.addEventListener("timeupdate", () => {
-    const t = video.currentTime;
-    if (lastT !== null && !video.paused && !video.seeking) {
-      const d = t - lastT;
-      if (d > 0 && d < 2) {
-        pending += d / (video.playbackRate || 1);
-        pieces.add(Math.floor(t / 10));
+    if (!run || video.paused || video.seeking) return;
+    const t = video.currentTime, rate = video.playbackRate || 1;
+    const played = t - run.t0; // film seconds moved since the run began
+    const wall = ((performance.now() - run.w0) / 1000) * rate; // clock seconds since then
+    // Position jumped (scrubbing) or stalled: the run is broken, start over.
+    if (Math.abs(played - wall) > 1.5 || t < run.last) return startRun();
+    pending += (t - run.last) / rate;
+    run.last = t;
+    const piece = Math.floor(t / 10);
+    if (run.ok) pieces.add(piece);
+    else {
+      run.buf.add(piece);
+      if (wall >= RUN_MIN) { // the run has lasted long enough: keep what it played
+        run.ok = true;
+        for (const p of run.buf) pieces.add(p);
+        run.buf.clear();
       }
     }
-    lastT = t;
   });
-  video.addEventListener("seeking", () => (lastT = null));
+  video.addEventListener("seeking", () => (run = null));
+  video.addEventListener("seeked", () => { if (!video.paused) startRun(); });
   function ping(beacon) {
     if (!viewId || (pending < 0.5 && !pieces.size && !beacon)) return;
     const body = JSON.stringify({ id: viewId, watched: Math.round(pending), position: Math.round(video.currentTime), duration: dur(), pieces: [...pieces] });
