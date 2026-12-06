@@ -10,6 +10,7 @@
 //   /api/admin/*                    admin panel API (admin password)
 
 import ASSETS, { TOOL } from "./assets.generated.js";
+import { buildUsageItems, GiB } from "./usage.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O/1/I/L
 const VIDEO_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -195,6 +196,84 @@ async function serveVideoFile(request, env, video, file) {
   });
 }
 
+// ---------------------------------------------------------------- settings + free-plan usage
+// Settings live in KV under "settings". The Cloudflare analytics token is never sent back to the browser.
+
+async function getSettings(env) {
+  return (await env.CODES.get("settings", "json")) || {};
+}
+
+async function settingsGet(env) {
+  const s = await getSettings(env);
+  return json({ hasCfToken: !!s.cfToken, accountName: s.accountName || null });
+}
+
+async function settingsPut(request, env) {
+  const b = await readJson(request);
+  const s = await getSettings(env);
+  if (b.cfToken !== undefined) {
+    const t = String(b.cfToken || "").trim();
+    if (!t) {
+      delete s.cfToken; delete s.accountId; delete s.accountName;
+    } else {
+      const r = await fetch("https://api.cloudflare.com/client/v4/accounts?per_page=5", { headers: { Authorization: "Bearer " + t } });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.success || !d.result || !d.result.length) {
+        throw new HttpError(400, "המפתח לא תקין, או שחסרה לו ההרשאה Account Settings: Read");
+      }
+      s.cfToken = t;
+      s.accountId = d.result[0].id;
+      s.accountName = d.result[0].name;
+    }
+  }
+  await env.CODES.put("settings", JSON.stringify(s));
+  return settingsGet(env);
+}
+
+const USAGE_QUERY = `query($a:String!,$d:Date!,$m:Date!){viewer{accounts(filter:{accountTag:$a}){
+  workers:workersInvocationsAdaptive(limit:1000,filter:{date_geq:$d,date_leq:$d}){sum{requests}}
+  r2s:r2StorageAdaptiveGroups(limit:1000,filter:{date_geq:$m,date_leq:$d},orderBy:[date_DESC]){max{payloadSize metadataSize} dimensions{bucketName date}}
+  r2o:r2OperationsAdaptiveGroups(limit:1000,filter:{date_geq:$m,date_leq:$d}){sum{requests} dimensions{actionType}}
+  kv:kvOperationsAdaptiveGroups(limit:1000,filter:{date_geq:$d,date_leq:$d}){sum{requests} dimensions{actionType}}
+  d1:d1AnalyticsAdaptiveGroups(limit:1000,filter:{date_geq:$d,date_leq:$d}){sum{rowsRead rowsWritten}}
+  d1s:d1StorageAdaptiveGroups(limit:1000,filter:{date_geq:$m,date_leq:$d},orderBy:[date_DESC]){max{databaseSizeBytes} dimensions{databaseId date}}
+}}}`;
+
+async function usage(env) {
+  const s = await getSettings(env);
+  const now = new Date();
+  const day = now.toISOString().slice(0, 10);
+  const month = day.slice(0, 8) + "01";
+  const nextDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const out = { asOf: now.toISOString(), resetDay: nextDay.toISOString(), resetMonth: nextMonth.toISOString(), hasCfToken: !!s.cfToken };
+
+  if (!s.cfToken) {
+    // Without a token we can still measure this site's video storage exactly.
+    let bytes = 0, cursor;
+    do {
+      const page = await env.VIDEOS.list({ cursor, limit: 1000 });
+      for (const o of page.objects) bytes += o.size;
+      cursor = page.truncated ? page.cursor : null;
+    } while (cursor);
+    out.items = [{ id: "r2Storage", used: bytes, limit: 10 * GiB, unit: "bytes", period: "now", over: "charges", siteOnly: true }];
+    return json(out);
+  }
+
+  const r = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + s.cfToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ query: USAGE_QUERY, variables: { a: s.accountId, d: day, m: month } }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || (d.errors && d.errors.length) || !d.data) {
+    const msg = (d.errors && d.errors[0] && d.errors[0].message) || "HTTP " + r.status;
+    throw new HttpError(502, "לא הצלחתי לקבל נתוני שימוש מ-Cloudflare (" + msg + "). ייתכן שחסרה למפתח ההרשאה Account Analytics: Read.");
+  }
+  out.items = buildUsageItems(d.data.viewer.accounts[0] || {});
+  return json(out);
+}
+
 // The Windows one-click uploader, with this site's address filled in (CRLF so cmd.exe is happy).
 function toolDownload(request) {
   const origin = new URL(request.url).origin;
@@ -345,6 +424,9 @@ async function adminRoute(request, env, sub, m) {
   }
 
   if (sub === "whoami" && m === "GET") return json({ ok: true });
+  if (sub === "usage" && m === "GET") return usage(env);
+  if (sub === "settings" && m === "GET") return settingsGet(env);
+  if (sub === "settings" && m === "PUT") return settingsPut(request, env);
   if (sub === "tool" && m === "GET") return toolDownload(request);
   if (sub === "views" && m === "GET") return listViews(request, env);
   if (sub === "videos" && m === "GET") return listVideos(env);

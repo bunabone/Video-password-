@@ -36,7 +36,50 @@
       <button class="active" data-tab="codes">קודי צפייה</button>
       <button data-tab="views">רשימת צפיות</button>
       <button data-tab="videos">סרטונים והעלאה</button>
+      <button data-tab="usage">שימוש ומגבלות</button>
     </div>
+
+    <div class="panel usage-banner hidden" id="usageBanner"></div>
+
+    <!-- USAGE -->
+    <section id="tab-usage" class="hidden">
+      <div class="panel">
+        <div class="topbar">
+          <h2 style="margin:0">שימוש במסלול החינמי של Cloudflare</h2>
+          <button class="ghost small" id="uRefresh" type="button">רענון</button>
+        </div>
+        <p class="muted small" id="uNote">טוען…</p>
+        <div class="usage-grid" id="uMain"></div>
+        <details class="usage-more" id="uMoreWrap">
+          <summary>עוד מגבלות (בדרך כלל רחוקות מאוד)</summary>
+          <div class="usage-grid" id="uMore"></div>
+        </details>
+        <div class="error" id="uErr"></div>
+      </div>
+
+      <div class="panel" id="uTokenPanel">
+        <h2>חיבור לנתוני השימוש</h2>
+        <div id="uTokenOn" class="hidden">
+          <p>מחובר לחשבון <strong id="uAccount"></strong>. הנתונים מגיעים ישירות מ-Cloudflare.</p>
+          <button class="ghost small" id="uTokenChange" type="button">החלפת מפתח</button>
+          <button class="danger small" id="uTokenRemove" type="button">ניתוק</button>
+        </div>
+        <div id="uTokenForm">
+          <p class="small">כדי לראות את כל המגבלות (צפיות היום, כניסות, ועוד) צריך מפתח קריאה בלבד מ-Cloudflare. הוא לא יכול לשנות כלום בחשבון. בלי מפתח רואים רק את נפח הסרטונים.</p>
+          <ol class="small muted">
+            <li>ב-Cloudflare לוחצים על אייקון המשתמש ← <b>My Profile</b> ← <b>API Tokens</b> ← <b>Create Token</b>.</li>
+            <li>למטה, ליד <b>Create Custom Token</b>, לוחצים <b>Get started</b>.</li>
+            <li>שם: <code class="k">usage</code>. תחת <b>Permissions</b> מוסיפים שתי שורות: <code class="k">Account ← Account Analytics ← Read</code> ו-<code class="k">Account ← Account Settings ← Read</code>.</li>
+            <li><b>Continue to summary</b> ← <b>Create Token</b>, מעתיקים את המפתח ומדביקים כאן.</li>
+          </ol>
+          <div class="row">
+            <div><label for="cfToken">המפתח (API Token)</label><input id="cfToken" type="password" dir="ltr" autocomplete="off"></div>
+            <button id="cfSave" type="button">שמירה</button>
+          </div>
+          <div class="error" id="cfErr"></div>
+        </div>
+      </div>
+    </section>
 
     <!-- VIEWS -->
     <section id="tab-views" class="hidden">

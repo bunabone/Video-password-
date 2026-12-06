@@ -80,10 +80,112 @@ function showTab(name) {
     $("tab-" + x.dataset.tab).classList.toggle("hidden", x.dataset.tab !== name);
   });
   if (name === "views") loadViews();
+  if (name === "usage") loadUsage();
 }
+
+// ---------------- free-plan usage
+const USAGE_INFO = {
+  workers: ["בקשות לאתר היום", "כל טעינת דף וכל 6 שניות של צפייה הן בקשה אחת (שעת צפייה ≈ 600)."],
+  r2Storage: ["נפח הסרטונים", "כל האחסון בחשבון. החיוב לפי ממוצע חודשי, בערך 0.015$ לכל GB מעל 10GB."],
+  r2B: ["קריאות מהאחסון החודש", "צפייה בסרטונים."],
+  r2A: ["כתיבות לאחסון החודש", "העלאת סרטונים."],
+  kvWrite: ["כניסות עם קוד ושינויי קודים היום", "בחריגה אי אפשר להיכנס עם קוד עד האיפוס."],
+  d1Write: ["עדכוני רשימת הצפיות היום", "בחריגה הצפיות לא נרשמות עד האיפוס, הצפייה עצמה ממשיכה."],
+  kvRead: ["בדיקות קוד היום", ""],
+  kvList: ["טעינות רשימת הקודים בניהול היום", ""],
+  d1Read: ["קריאות מרשימת הצפיות היום", ""],
+  d1Storage: ["נפח רשימת הצפיות", ""],
+};
+const MAIN_USAGE = ["workers", "r2Storage", "r2B", "r2A", "kvWrite", "d1Write"];
+
+function fmtUsage(n, unit) {
+  if (unit === "bytes") return n >= 1e9 ? (n / 1024 ** 3).toFixed(2) + " GB" : (n / 1024 ** 2).toFixed(1) + " MB";
+  return Math.round(n).toLocaleString("he-IL");
+}
+function usageCard(it, data) {
+  const [title, note] = USAGE_INFO[it.id] || [it.id, ""];
+  const pct = Math.min(100, (it.used / it.limit) * 100);
+  const lvl = pct >= 90 ? "bad" : pct >= 70 ? "warn" : "ok";
+  const t = (iso) => new Date(iso).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+  const period =
+    it.period === "day" ? "מתאפס הלילה ב-" + t(data.resetDay)
+    : it.period === "month" ? "מתאפס ב-" + new Date(data.resetMonth).toLocaleDateString("he-IL", { day: "numeric", month: "numeric" })
+    : "נכון לעכשיו";
+  const over = it.over === "charges"
+    ? '<span class="badge bad">מעבר למכסה: תשלום</span>'
+    : '<span class="badge ok">מעבר למכסה: נעצר, בלי תשלום</span>';
+  return `<div class="ucard">
+    <div class="ucard-head"><b>${esc(title)}</b>${over}</div>
+    <div class="ucard-num">${fmtUsage(it.used, it.unit)} <span class="muted">מתוך ${fmtUsage(it.limit, it.unit)}</span></div>
+    <div class="ubar ${lvl}"><i style="width:${Math.max(pct, 0.5)}%"></i></div>
+    <div class="muted small">${pct < 0.01 && it.used > 0 ? "פחות מ-0.01" : pct.toFixed(pct < 10 ? 2 : 0)}% · ${period}</div>
+    ${it.siteOnly ? '<div class="muted small">של האתר הזה בלבד. עם מפתח רואים את כל החשבון.</div>' : ""}
+    ${note ? `<div class="muted small">${esc(note)}</div>` : ""}
+  </div>`;
+}
+
+async function loadUsage() {
+  $("uErr").textContent = "";
+  $("uNote").textContent = "טוען…";
+  try {
+    const [data, st] = await Promise.all([api("usage"), api("settings")]);
+    $("uMain").innerHTML = data.items.filter((i) => MAIN_USAGE.includes(i.id)).map((i) => usageCard(i, data)).join("");
+    const more = data.items.filter((i) => !MAIN_USAGE.includes(i.id));
+    $("uMore").innerHTML = more.map((i) => usageCard(i, data)).join("");
+    $("uMoreWrap").classList.toggle("hidden", !more.length);
+    $("uNote").textContent =
+      "כל עוד הכרטיסים שמסומנים \"תשלום\" מתחת ל-100%, לא משלמים כלום. בשאר, חריגה רק עוצרת את השירות עד האיפוס. " +
+      (data.hasCfToken ? "הנתונים מ-Cloudflare ומתעדכנים בעיכוב של כמה דקות. " : "") +
+      "עודכן ב-" + new Date(data.asOf).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" }) + ".";
+    $("uTokenOn").classList.toggle("hidden", !st.hasCfToken);
+    $("uTokenForm").classList.toggle("hidden", st.hasCfToken);
+    $("uAccount").textContent = st.accountName || "";
+    showUsageBanner(data);
+  } catch (ex) {
+    $("uNote").textContent = "";
+    $("uErr").textContent = ex.message;
+  }
+}
+
+function showUsageBanner(data) {
+  const high = data.items.filter((i) => i.used / i.limit >= 0.8);
+  const b = $("usageBanner");
+  if (!high.length) return b.classList.add("hidden");
+  b.innerHTML = "⚠️ קרוב למכסה החינמית: " +
+    high.map((i) => `${esc((USAGE_INFO[i.id] || [i.id])[0])} ${Math.round((i.used / i.limit) * 100)}%`).join(", ") +
+    ' · <a href="#" id="bannerGo">לפרטים</a>';
+  b.classList.remove("hidden");
+  $("bannerGo").onclick = (e) => { e.preventDefault(); showTab("usage"); };
+}
+
+$("uRefresh").addEventListener("click", loadUsage);
+$("cfSave").addEventListener("click", async () => {
+  $("cfErr").textContent = "";
+  $("cfSave").disabled = true;
+  try {
+    await api("settings", { method: "PUT", body: JSON.stringify({ cfToken: $("cfToken").value }) });
+    $("cfToken").value = "";
+    toast("המפתח נשמר");
+    await loadUsage();
+  } catch (ex) {
+    $("cfErr").textContent = ex.message;
+  } finally {
+    $("cfSave").disabled = false;
+  }
+});
+$("uTokenChange").addEventListener("click", () => {
+  $("uTokenOn").classList.add("hidden");
+  $("uTokenForm").classList.remove("hidden");
+});
+$("uTokenRemove").addEventListener("click", async () => {
+  if (!confirm("לנתק את נתוני השימוש? אפשר לחבר שוב בכל רגע.")) return;
+  await api("settings", { method: "PUT", body: JSON.stringify({ cfToken: "" }) }).catch((ex) => alert(ex.message));
+  loadUsage();
+});
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
 async function refreshAll() {
+  api("usage").then(showUsageBanner).catch(() => {}); // warn on any tab if close to a free limit
   await Promise.all([loadVideos(), loadCodes()]);
 }
 
