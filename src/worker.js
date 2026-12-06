@@ -75,7 +75,8 @@ function servePage(path) {
   if (path === "/film.html") path = "/404"; // template, only served through /f/<id>
   const file = ASSETS[PAGE_ALIASES[path] || path];
   if (!file) return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain" } });
-  const isHtml = file.type.startsWith("text/html");
+  // Pages, the app manifest and the service worker must always be fresh.
+  const isHtml = file.type.startsWith("text/html") || path.endsWith(".webmanifest") || path.endsWith("-sw.js");
   if (file.b64 && !file.body) file.body = Uint8Array.from(atob(file.b64), (ch) => ch.charCodeAt(0));
   return new Response(file.body, {
     headers: {

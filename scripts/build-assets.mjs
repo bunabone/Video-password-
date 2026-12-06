@@ -13,6 +13,7 @@ const types = {
   ".js": "text/javascript; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
   ".png": "image/png",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
 };
 const files = {};
 (function walk(dir) {
@@ -21,7 +22,7 @@ const files = {};
     if (statSync(p).isDirectory()) walk(p);
     else if (types[extname(name)]) {
       const type = types[extname(name)];
-      const binary = !type.startsWith("text/");
+      const binary = type.startsWith("image/");
       files["/" + relative(root, p)] = binary
         ? { type, b64: readFileSync(p).toString("base64") } // images: stored as base64, decoded by the Worker
         : { type, body: readFileSync(p, "utf8") };

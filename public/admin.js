@@ -733,3 +733,16 @@ $("expQuick").addEventListener("click", (e) => {
 ["input", "change"].forEach((ev) => { $("expDate").addEventListener(ev, syncExpires); $("expTime").addEventListener(ev, syncExpires); });
 setExpires(daysFromNow(7)); // default: a week from today, until the end of that day
 fetch("/api/admin/codes").then((r) => (r.ok ? showApp() : showLogin()));
+
+// Phone layout: each table row is shown as a card, so every cell is labelled with its column title.
+function labelCells(tbody) {
+  const heads = [...tbody.closest("table").querySelectorAll("thead th")].map((th) => th.textContent.trim());
+  for (const tr of tbody.rows) [...tr.cells].forEach((td, i) => { if (td.colSpan === 1) td.dataset.label = heads[i] || ""; });
+}
+document.querySelectorAll(".table-wrap tbody").forEach((tb) => {
+  labelCells(tb);
+  new MutationObserver(() => labelCells(tb)).observe(tb, { childList: true });
+});
+
+// Lets the admin page be installed as an app on the phone / computer.
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/admin-sw.js", { scope: "/admin" }).catch(() => {});
