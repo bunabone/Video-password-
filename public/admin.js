@@ -30,8 +30,7 @@ function fmtDate(d) {
 // "15/12/2026", or "15/12/2026 בשעה 14:00" when the code doesn't end at 23:59
 function fmtUntil(d) {
   const x = new Date(d), p = (n) => String(n).padStart(2, "0");
-  const endOfDay = x.getHours() === 23 && x.getMinutes() === 59;
-  return fmtDate(x) + (endOfDay ? "" : ` בשעה ${p(x.getHours())}:${p(x.getMinutes())}`);
+  return fmtDate(x) + ` בשעה ${p(x.getHours())}:${p(x.getMinutes())}`;
 }
 // 5400 -> "1:30 שעות", 2700 -> "45 דקות"
 function fmtLength(sec) {

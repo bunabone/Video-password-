@@ -28,7 +28,7 @@
     $("hello").textContent = "שלום " + me.name;
     const until = new Date(me.expires), p2 = (n) => String(n).padStart(2, "0");
     const untilText = `${p2(until.getDate())}/${p2(until.getMonth() + 1)}/${until.getFullYear()}` +
-      (until.getHours() === 23 && until.getMinutes() === 59 ? "" : ` בשעה ${p2(until.getHours())}:${p2(until.getMinutes())}`);
+      ` בשעה ${p2(until.getHours())}:${p2(until.getMinutes())}`;
     const mins = me.duration ? Math.round(me.duration / 60) : 0;
     const len = !mins ? "" : mins < 60 ? `${mins} דקות` : `${Math.floor(mins / 60)}:${p2(mins % 60)} שעות`;
     $("filmTitle").textContent = me.title || "";
