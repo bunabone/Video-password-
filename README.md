@@ -79,6 +79,15 @@ npx wrangler deploy
 בסוף יודפס הכתובת של האתר, משהו כמו `https://video-vault.<השם-שלך>.workers.dev`.
 (אם יש לך דומיין משלך, אפשר לחבר אותו ב-Dashboard ‏← Workers ‏← video-vault ‏← Settings ‏← Domains.)
 
+### 6. כתובת ממותגת בחינם (לא חובה)
+התיקייה `pages/` יוצרת כתובת נוספת, למשל `https://frames-productions.pages.dev`, שמעבירה כל בקשה ל-Worker (אותם סרטונים, קודים וסיסמה).
+```bash
+cd pages
+npx wrangler pages project create frames-productions --production-branch main
+npx wrangler pages deploy --branch main
+```
+אם השם תפוס, משנים את `name` ב-`pages/wrangler.toml`. הכתובת הישנה ממשיכה לעבוד.
+
 ---
 
 ## שימוש שוטף

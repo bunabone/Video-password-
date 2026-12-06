@@ -1,0 +1,9 @@
+# Cloudflare Pages project that gives the site the address frames-productions.pages.dev.
+# Deploy from this folder: npx wrangler pages deploy
+name = "frames-productions"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"
+
+[[services]]
+binding = "SITE"
+service = "video-vault"
