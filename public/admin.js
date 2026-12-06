@@ -420,9 +420,12 @@ $("codesBody").addEventListener("click", async (e) => {
           `שם הסרט: ${v.title || c.video}`,
           ...(v.duration ? [`אורך: ${fmtLength(v.duration)}`] : []),
           `זמין לצפייה עד: ${fmtUntil(c.expires)}`,
+          ...(v.description ? [``, v.description] : []),
           ``,
           `לצפייה: ${location.origin}/`,
           `קוד הצפייה האישי שלך: ${c.code}`,
+          ``,
+          `הקוד והקישור אישיים ומיועדים לצפייה פרטית בלבד.`,
         ].join("\n");
         await navigator.clipboard.writeText(msg);
         toast("ההודעה הועתקה");
@@ -513,7 +516,7 @@ async function loadVideos() {
         <td>${fmtLength(v.duration) || "—"}</td>
         <td>${v.ready ? '<span class="badge ok">מוכן לצפייה</span>' : '<span class="badge warn">חסרים קבצים</span>'}</td>
         <td>${fmt(v.uploaded)}</td>
-        <td class="actions">${v.ready ? `<a class="btn small" href="/watch?preview=${encodeURIComponent(v.name)}" target="_blank" rel="noopener">▶ צפייה</a>` : ""}<button class="ghost small" data-act="title">שם הסרט</button><button class="danger small" data-act="del">מחק סרטון</button></td>
+        <td class="actions">${v.ready ? `<a class="btn small" href="/watch?preview=${encodeURIComponent(v.name)}" target="_blank" rel="noopener">▶ צפייה</a>` : ""}<button class="ghost small" data-act="title">פרטי הסרט</button><button class="danger small" data-act="del">מחק סרטון</button></td>
       </tr>`
         )
         .join("")
@@ -522,19 +525,7 @@ async function loadVideos() {
 
 $("videosBody").addEventListener("click", async (e) => {
   const tbtn = e.target.closest("button[data-act=title]");
-  if (tbtn) {
-    const name = tbtn.closest("tr").dataset.video;
-    const title = prompt("שם הסרט כפי שהצופים יראו אותו:", videoTitle(name));
-    if (title === null) return;
-    try {
-      await api("videos/" + encodeURIComponent(name), { method: "PATCH", body: JSON.stringify({ title }) });
-      await loadVideos();
-      toast("השם נשמר");
-    } catch (ex) {
-      alert(ex.message);
-    }
-    return;
-  }
+  if (tbtn) return openFilmEditor(tbtn.closest("tr").dataset.video);
   const btn = e.target.closest("button[data-act=del]");
   if (!btn) return;
   const name = btn.closest("tr").dataset.video;
@@ -544,6 +535,65 @@ $("videosBody").addEventListener("click", async (e) => {
     await loadVideos();
   } catch (ex) {
     alert(ex.message);
+  }
+});
+
+// ---------------- film details (title, synopsis, poster)
+let fdVideo = null, fdRemovePoster = false;
+function openFilmEditor(name) {
+  const v = videos.find((x) => x.name === name) || { name };
+  fdVideo = name; fdRemovePoster = false;
+  $("fdName").textContent = name;
+  $("fdTitle").value = v.title || name;
+  $("fdDesc").value = v.description || "";
+  $("fdFile").value = "";
+  $("fdErr").textContent = "";
+  showPosterPreview(v.poster);
+  $("filmDlg").showModal();
+}
+function showPosterPreview(src) {
+  $("fdPoster").classList.toggle("hidden", !src);
+  if (src) $("fdPoster").src = src;
+  $("fdRemove").classList.toggle("hidden", !src);
+}
+$("fdFile").addEventListener("change", () => {
+  const f = $("fdFile").files[0];
+  if (f) { fdRemovePoster = false; showPosterPreview(URL.createObjectURL(f)); }
+});
+$("fdRemove").addEventListener("click", () => { fdRemovePoster = true; $("fdFile").value = ""; showPosterPreview(null); });
+$("fdCancel").addEventListener("click", () => $("filmDlg").close());
+// shrink big images in the browser before uploading (max 1400px, JPEG)
+async function shrinkImage(file) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((res) => c.toBlob(res, "image/jpeg", 0.86));
+}
+$("filmForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("fdErr").textContent = "";
+  $("fdSave").disabled = true;
+  const base = "videos/" + encodeURIComponent(fdVideo);
+  try {
+    await api(base, { method: "PATCH", body: JSON.stringify({ title: $("fdTitle").value, description: $("fdDesc").value }) });
+    const f = $("fdFile").files[0];
+    if (f) {
+      $("fdErr").textContent = "מעלה את הפוסטר…";
+      const blob = await shrinkImage(f);
+      await api(base + "/poster", { method: "PUT", body: blob, headers: { "Content-Type": "image/jpeg" } });
+    } else if (fdRemovePoster) {
+      await api(base + "/poster", { method: "DELETE" });
+    }
+    $("fdErr").textContent = "";
+    $("filmDlg").close();
+    await loadVideos();
+    toast("פרטי הסרט נשמרו");
+  } catch (ex) {
+    $("fdErr").textContent = ex.message;
+  } finally {
+    $("fdSave").disabled = false;
   }
 });
 

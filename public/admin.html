@@ -243,6 +243,32 @@
     </section>
   </div>
 
+  <!-- film details editor -->
+  <dialog id="filmDlg" class="film-dlg">
+    <form method="dialog" id="filmForm">
+      <h2>פרטי הסרט</h2>
+      <p class="muted small" dir="ltr" style="text-align:right" id="fdName"></p>
+      <label for="fdTitle">שם הסרט, כפי שהצופים יראו אותו</label>
+      <input id="fdTitle" maxlength="120" required>
+      <label for="fdDesc">תקציר או כל טקסט אחר לצופים (לא חובה)</label>
+      <textarea id="fdDesc" rows="5" maxlength="3000" placeholder="יופיע לצופה מתחת לנגן, וגם בהודעה שמעתיקים עם הקוד"></textarea>
+      <label>פוסטר או תמונה (לא חובה)</label>
+      <div class="poster-edit">
+        <img id="fdPoster" alt="" class="hidden">
+        <div>
+          <input id="fdFile" type="file" accept="image/jpeg,image/png,image/webp">
+          <button type="button" class="danger small hidden" id="fdRemove">הסרת הפוסטר</button>
+          <p class="muted small">הצופה רואה את הפוסטר לפני שהוא מתחיל לנגן, ובדף הצפייה.</p>
+        </div>
+      </div>
+      <div class="error" id="fdErr"></div>
+      <div class="actions" style="justify-content:flex-start">
+        <button type="submit" id="fdSave" value="save">שמירה</button>
+        <button type="button" class="ghost" id="fdCancel">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/admin.js"></script>
 </body>
 </html>

@@ -127,7 +127,10 @@ async function viewerLogin(request, env) {
 async function viewerMe(request, env) {
   const s = await viewerSession(request, env, true);
   const info = await videoInfo(env, s.rec.video);
-  return json({ name: s.rec.name, video: s.rec.video, title: info.title, duration: info.duration, expires: s.rec.expires, code: s.code });
+  return json({
+    name: s.rec.name, video: s.rec.video, title: info.title, duration: info.duration,
+    description: info.description, poster: info.poster, expires: s.rec.expires, code: s.code,
+  });
 }
 
 // Validates the session cookie. With `full`, also re-checks the code in KV
@@ -175,13 +178,17 @@ async function serveVideoFile(request, env, video, file) {
     key = `${video}/${file}`;
     type = "video/mp2t";
     cache = "private, max-age=3600";
+  } else if (file === "poster") {
+    key = `${video}/poster.jpg`;
+    type = "image/jpeg";
+    cache = "private, max-age=86400"; // the URL carries ?v=<version>, so a new poster shows at once
   } else {
     throw new HttpError(404, "לא נמצא");
   }
 
   // A logged-in admin may preview any video without a viewer code (these views are never logged).
   if (!(await adminSessionOk(request, env))) {
-    const full = !file.endsWith(".ts");
+    const full = !file.endsWith(".ts") && file !== "poster";
     const s = await viewerSession(request, env, full);
     if (s.video !== video) throw new HttpError(403, "אין הרשאה לסרטון זה");
   }
@@ -620,6 +627,9 @@ async function adminRoute(request, env, sub, m) {
   mm = sub.match(/^videos\/([^/]+)$/);
   if (mm && m === "DELETE") return deleteVideo(env, mm[1]);
   if (mm && m === "PATCH") return updateVideo(request, env, mm[1]);
+  mm = sub.match(/^videos\/([^/]+)\/poster$/);
+  if (mm && m === "PUT") return putPoster(request, env, mm[1]);
+  if (mm && m === "DELETE") return deletePoster(env, mm[1]);
 
   mm = sub.match(/^upload\/([^/]+)\/([^/]+)$/);
   if (mm && m === "PUT") return uploadFile(request, env, mm[1], mm[2]);
@@ -723,8 +733,8 @@ async function listVideos(env) {
   const details = await Promise.all(
     videos.map(async (name) => {
       const [pl, key] = await Promise.all([env.VIDEOS.head(`${name}/index.m3u8`), env.VIDEOS.head(`${name}/enc.key`)]);
-      const info = pl ? await videoInfo(env, name) : { title: name, duration: null };
-      return { name, ready: !!(pl && key), uploaded: pl ? pl.uploaded : null, title: info.title, duration: info.duration };
+      const info = pl ? await videoInfo(env, name) : { title: name, duration: null, description: "", poster: null };
+      return { name, ready: !!(pl && key), uploaded: pl ? pl.uploaded : null, ...info };
     })
   );
   return json({ videos: details });
@@ -734,7 +744,12 @@ async function listVideos(env) {
 // KV under "vinfo:<video>". The length is read once from the playlist and cached.
 async function videoInfo(env, video) {
   const saved = (await env.CODES.get("vinfo:" + video, "json")) || {};
-  const info = { title: saved.title || video, duration: saved.duration || null };
+  const info = {
+    title: saved.title || video,
+    duration: saved.duration || null,
+    description: saved.description || "",
+    poster: saved.poster ? `/v/${video}/poster?v=${saved.poster}` : null,
+  };
   if (!info.duration) {
     const pl = await env.VIDEOS.get(`${video}/index.m3u8`);
     if (pl) {
@@ -754,6 +769,30 @@ async function updateVideo(request, env, video) {
   const b = await readJson(request);
   const saved = (await env.CODES.get("vinfo:" + video, "json")) || {};
   if (b.title !== undefined) saved.title = String(b.title).trim().slice(0, 120);
+  if (b.description !== undefined) saved.description = String(b.description).trim().slice(0, 3000);
+  await env.CODES.put("vinfo:" + video, JSON.stringify(saved));
+  return json({ ok: true, info: await videoInfo(env, video) });
+}
+
+// PUT /api/admin/videos/<video>/poster (a JPEG/PNG/WebP image) · DELETE removes it
+async function putPoster(request, env, video) {
+  if (!VIDEO_RE.test(video)) throw new HttpError(400, "שם סרטון לא תקין");
+  const type = (request.headers.get("Content-Type") || "").split(";")[0].trim();
+  if (!/^image\/(jpeg|png|webp)$/.test(type)) throw new HttpError(400, "התמונה צריכה להיות JPG, PNG או WebP");
+  const len = Number(request.headers.get("Content-Length") || 0);
+  if (!len) throw new HttpError(411, "חסר Content-Length");
+  if (len > 8 * 1024 * 1024) throw new HttpError(413, "התמונה גדולה מדי (עד 8MB)");
+  await env.VIDEOS.put(`${video}/poster.jpg`, request.body, { httpMetadata: { contentType: type } });
+  const saved = (await env.CODES.get("vinfo:" + video, "json")) || {};
+  saved.poster = Date.now().toString(36);
+  await env.CODES.put("vinfo:" + video, JSON.stringify(saved));
+  return json({ ok: true, info: await videoInfo(env, video) });
+}
+async function deletePoster(env, video) {
+  if (!VIDEO_RE.test(video)) throw new HttpError(400, "שם סרטון לא תקין");
+  await env.VIDEOS.delete(`${video}/poster.jpg`);
+  const saved = (await env.CODES.get("vinfo:" + video, "json")) || {};
+  delete saved.poster;
   await env.CODES.put("vinfo:" + video, JSON.stringify(saved));
   return json({ ok: true, info: await videoInfo(env, video) });
 }

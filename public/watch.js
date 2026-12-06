@@ -13,6 +13,10 @@
     const isAdmin = await fetch("/api/admin/whoami").then((r) => r.ok);
     if (!isAdmin) return location.replace("/admin");
     me = { name: "מנהל", video: previewVideo, code: "" };
+    try {
+      const v = ((await fetch("/api/admin/videos").then((r) => r.json())).videos || []).find((x) => x.name === previewVideo);
+      if (v) Object.assign(me, { title: v.title, description: v.description, poster: v.poster });
+    } catch {}
     $("hello").textContent = "תצוגה מקדימה: " + previewVideo;
     $("exp").textContent = "צפייה כמנהל. לא נספרת בסטטיסטיקה ולא משתמשת בקוד.";
     wm.style.display = "none";
@@ -30,6 +34,18 @@
     $("filmTitle").textContent = me.title || "";
     $("exp").textContent = [len && "אורך: " + len, "זמין לצפייה עד " + untilText].filter(Boolean).join(" · ");
     document.title = (me.title ? me.title + " · " : "") + "Frames Productions";
+  }
+
+  // ----- film details: poster (shown on the player before Play) + synopsis under the player
+  if (me.poster) {
+    video.poster = me.poster;
+    $("filmPoster").src = me.poster;
+    $("filmPoster").classList.remove("hidden");
+  }
+  if (me.description || me.poster) {
+    $("filmInfoTitle").textContent = me.title || "";
+    $("filmDesc").textContent = me.description || "";
+    $("filmInfo").classList.remove("hidden");
   }
 
   // ----- watermark: viewer name + code, moves around so it can't be cropped out

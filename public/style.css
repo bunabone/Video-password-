@@ -231,6 +231,20 @@ td.code { font-family: ui-monospace, Consolas, monospace; direction: ltr; text-a
 .check { display: flex; align-items: center; gap: 8px; color: var(--text); margin: 12px 0 0; }
 .check input { width: auto; margin: 0; accent-color: var(--accent); }
 .private-note { margin: 16px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); color: var(--muted); font-size: .85rem; text-align: center; line-height: 1.45; }
+.film-dlg { width: min(560px, calc(100vw - 32px)); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+.film-dlg::backdrop { background: rgba(0, 0, 0, .65); }
+.film-dlg textarea { resize: vertical; }
+.poster-edit { display: flex; gap: 14px; align-items: flex-start; }
+.poster-edit img { width: 110px; height: auto; border-radius: 6px; border: 1px solid var(--line); }
+.poster-edit > div { flex: 1; }
+.film-info { display: flex; gap: 20px; align-items: flex-start; margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+.film-info img { width: 170px; height: auto; border-radius: 8px; flex: none; }
+.film-info h2 { font-size: 1.15rem; margin-bottom: 8px; }
+.film-info p { margin: 0; white-space: pre-line; color: var(--text); line-height: 1.65; }
+@media (max-width: 560px) {
+  .film-info { flex-direction: column; align-items: center; text-align: center; }
+  .film-info img { width: 60%; max-width: 220px; }
+}
 .pw-wrap { display: flex; gap: 8px; }
 .pw-wrap input { flex: 1; }
 .stats { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }

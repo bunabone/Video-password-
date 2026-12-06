@@ -55,7 +55,7 @@ function New-Ctl($type, $y, $h, $text) {
 
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Frames Productions - העלאת סרט'
-$form.ClientSize = New-Object Drawing.Size($W, 590)
+$form.ClientSize = New-Object Drawing.Size($W, 650)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
@@ -65,18 +65,18 @@ $form.RightToLeftLayout = $true
 $form.AllowDrop = $true
 $form.TopMost = $true
 
-$logo = New-Ctl 'PictureBox' 10 105
+$logo = New-Ctl 'PictureBox' 8 72
 $logo.SizeMode = 'Zoom'
 try {
   $wc = New-Object Net.WebClient
   $logo.Image = [Drawing.Image]::FromStream((New-Object IO.MemoryStream(, $wc.DownloadData("$Site/logo.png"))))
 } catch {}
 
-$title = New-Ctl 'Label' 120 32 'העלאת סרט לאתר'
+$title = New-Ctl 'Label' 82 30 'העלאת סרט לאתר'
 $title.Font = $fBig
 $title.TextAlign = 'MiddleCenter'
 
-$drop = New-Ctl 'Label' 160 110 "גררו לכאן את קובץ הסרט`nאו לחצו כאן כדי לבחור אותו"
+$drop = New-Ctl 'Label' 118 90 "גררו לכאן את קובץ הסרט`nאו לחצו כאן כדי לבחור אותו"
 $drop.TextAlign = 'MiddleCenter'
 $drop.BackColor = $cPanel
 $drop.Cursor = 'Hand'
@@ -89,14 +89,49 @@ $drop.Add_Paint({
   $pen.Dispose()
 })
 
-$nameLbl = New-Ctl 'Label' 284 22 'שם הסרט, כפי שהצופים יראו אותו'
+$nameLbl = New-Ctl 'Label' 216 22 'שם הסרט, כפי שהצופים יראו אותו'
 $nameLbl.ForeColor = $cMuted
-$nameBox = New-Ctl 'TextBox' 308 30
+$nameBox = New-Ctl 'TextBox' 238 30
 $nameBox.Font = New-Object Drawing.Font('Segoe UI', 11)
 $nameBox.BackColor = $cPanel
 $nameBox.BorderStyle = 'FixedSingle'
 
-$go = New-Ctl 'Button' 352 44 'העלאה'
+$descLbl = New-Ctl 'Label' 276 22 'תקציר או טקסט לצופים (לא חובה)'
+$descLbl.ForeColor = $cMuted
+$descBox = New-Ctl 'TextBox' 298 66
+$descBox.Multiline = $true
+$descBox.ScrollBars = 'Vertical'
+$descBox.BackColor = $cPanel
+$descBox.BorderStyle = 'FixedSingle'
+
+$posterBtn = New-Object Windows.Forms.Button
+$posterBtn.Location = New-Object Drawing.Point(20, 372)
+$posterBtn.Size = New-Object Drawing.Size(190, 32)
+$posterBtn.Text = 'בחירת פוסטר (לא חובה)'
+$posterBtn.Font = $fNormal
+$posterBtn.ForeColor = $cText
+$posterBtn.FlatStyle = 'Flat'
+$posterBtn.FlatAppearance.BorderColor = $cMuted
+$posterBtn.Cursor = 'Hand'
+$posterLbl = New-Object Windows.Forms.Label
+$posterLbl.Location = New-Object Drawing.Point(218, 372)
+$posterLbl.Size = New-Object Drawing.Size(($W - 238), 32)
+$posterLbl.TextAlign = 'MiddleLeft'
+$posterLbl.Font = $fNormal
+$posterLbl.ForeColor = $cMuted
+$posterLbl.Text = 'לא נבחרה תמונה'
+$posterBtn.Add_Click({
+  $dlg = New-Object Windows.Forms.OpenFileDialog
+  $dlg.Title = 'בחירת פוסטר או תמונה לסרט'
+  $dlg.Filter = 'תמונות|*.jpg;*.jpeg;*.png;*.webp;*.bmp|כל הקבצים|*.*'
+  if ($dlg.ShowDialog($form) -eq 'OK') {
+    $S.Poster = $dlg.FileName
+    $posterLbl.Text = [IO.Path]::GetFileName($dlg.FileName)
+    $posterLbl.ForeColor = $cText
+  }
+})
+
+$go = New-Ctl 'Button' 416 44 'העלאה'
 $go.Font = New-Object Drawing.Font('Segoe UI', 11, [Drawing.FontStyle]::Bold)
 $go.FlatStyle = 'Flat'
 $go.FlatAppearance.BorderSize = 0
@@ -105,27 +140,27 @@ $go.ForeColor = [Drawing.Color]::White
 $go.Cursor = 'Hand'
 $go.Enabled = $false
 
-$bar = New-Ctl 'ProgressBar' 412 22
+$bar = New-Ctl 'ProgressBar' 472 22
 $bar.Style = 'Continuous'
 $bar.Maximum = 1000
 $bar.RightToLeftLayout = $true
 $bar.Visible = $false
 
-$pct = New-Ctl 'Label' 440 40 ''
+$pct = New-Ctl 'Label' 498 40 ''
 $pct.Font = $fPct
 $pct.TextAlign = 'MiddleCenter'
 
-$status = New-Ctl 'Label' 482 50 'מתחבר לאתר...'
+$status = New-Ctl 'Label' 540 50 'מתחבר לאתר...'
 $status.ForeColor = $cMuted
 $status.TextAlign = 'TopCenter'
 
-$openAdmin = New-Ctl 'Button' 538 40 'פתיחת דף הניהול ליצירת קודים'
+$openAdmin = New-Ctl 'Button' 596 40 'פתיחת דף הניהול ליצירת קודים'
 $openAdmin.FlatStyle = 'Flat'
 $openAdmin.FlatAppearance.BorderColor = $cMuted
 $openAdmin.Visible = $false
 $openAdmin.Add_Click({ Start-Process "$Site/admin" })
 
-$form.Controls.AddRange(@($logo, $title, $drop, $nameLbl, $nameBox, $go, $bar, $pct, $status, $openAdmin))
+$form.Controls.AddRange(@($logo, $title, $drop, $nameLbl, $nameBox, $descLbl, $descBox, $posterBtn, $posterLbl, $go, $bar, $pct, $status, $openAdmin))
 
 function Say($text, $color) {
   $status.Text = $text
@@ -139,6 +174,8 @@ function Show-Error($text) {
 function Set-Busy($busy) {
   $drop.Enabled = -not $busy
   $nameBox.Enabled = -not $busy
+  $descBox.Enabled = -not $busy
+  $posterBtn.Enabled = -not $busy
   $go.Enabled = (-not $busy) -and $S.File -and $nameBox.Text.Trim()
 }
 function Fmt-Gb($b) { '{0:N2} GB' -f ($b / 1GB) }
@@ -289,6 +326,7 @@ function Q([string]$a) {
 function Start-Work {
   $fi = $S.File
   $S.Title = $nameBox.Text.Trim()
+  $S.Desc = $descBox.Text.Trim()
   Set-Busy $true
   $openAdmin.Visible = $false
   try { Refresh-Existing } catch { Show-Error 'אין חיבור לאתר. בדקו את החיבור לאינטרנט ונסו שוב.'; Set-Busy $false; return }
@@ -451,22 +489,54 @@ function Tick-Upload {
   }
 }
 
+# Shrinks the chosen image to at most 1400px and returns it as JPEG bytes.
+function Poster-Bytes($path) {
+  $img = [Drawing.Image]::FromFile($path)
+  try {
+    $scale = [Math]::Min(1.0, 1400.0 / [Math]::Max($img.Width, $img.Height))
+    $w = [int]([Math]::Round($img.Width * $scale)); $h = [int]([Math]::Round($img.Height * $scale))
+    $bmp = New-Object Drawing.Bitmap($w, $h)
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    $g.InterpolationMode = 'HighQualityBicubic'
+    $g.DrawImage($img, 0, 0, $w, $h)
+    $g.Dispose()
+    $jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+    $ep = New-Object Drawing.Imaging.EncoderParameters(1)
+    $ep.Param[0] = New-Object Drawing.Imaging.EncoderParameter([Drawing.Imaging.Encoder]::Quality, [long]86)
+    $ms = New-Object IO.MemoryStream
+    $bmp.Save($ms, $jpeg, $ep)
+    $bmp.Dispose()
+    return , $ms.ToArray()
+  } finally { $img.Dispose() }
+}
+
 function Finish-Work {
   $S.Phase = 'idle'
   $timer.Stop()
   [VVPower]::SetThreadExecutionState(0x80000000) | Out-Null
   $titleOk = $true
   try {
-    $body = [Text.Encoding]::UTF8.GetBytes((@{ title = $S.Title } | ConvertTo-Json -Compress))
+    $body = [Text.Encoding]::UTF8.GetBytes((@{ title = $S.Title; description = $S.Desc } | ConvertTo-Json -Compress))
     Invoke-RestMethod -Uri "$Site/api/admin/videos/$($S.Name)" -Method Patch -Body $body -ContentType 'application/json; charset=utf-8' -WebSession $ws | Out-Null
   } catch { $titleOk = $false }
+  $posterOk = $true
+  if ($S.Poster) {
+    try {
+      $pb = Poster-Bytes $S.Poster
+      Invoke-RestMethod -Uri "$Site/api/admin/videos/$($S.Name)/poster" -Method Put -Body $pb -ContentType 'image/jpeg' -WebSession $ws | Out-Null
+    } catch { $posterOk = $false }
+  }
   if (-not $S.Prepared) { Remove-Item -Recurse -Force $S.Work -ErrorAction SilentlyContinue }
   Set-Progress 1 '' ''
   $msg = "הסרט ""$($S.Title)"" עלה לאתר ומוכן לצפייה."
-  if (-not $titleOk) { $msg += "`nאת שם הסרט לא הצלחתי לשמור: אפשר לקבוע אותו בדף הניהול." }
+  if (-not $titleOk) { $msg += "`nאת שם הסרט והתקציר לא הצלחתי לשמור: אפשר לקבוע אותם בדף הניהול (פרטי הסרט)." }
+  if (-not $posterOk) { $msg += "`nאת הפוסטר לא הצלחתי להעלות: אפשר להוסיף אותו בדף הניהול (פרטי הסרט)." }
   Say $msg $cOk
   $openAdmin.Visible = $true
   $S.File = $null
+  $S.Poster = $null
+  $posterLbl.Text = 'לא נבחרה תמונה'; $posterLbl.ForeColor = $cMuted
+  $descBox.Text = ''
   $drop.Text = "גררו לכאן את קובץ הסרט`nאו לחצו כאן כדי לבחור אותו"
   $drop.ForeColor = $cText
   Set-Busy $false
