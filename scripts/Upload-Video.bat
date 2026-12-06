@@ -24,7 +24,11 @@ $ws = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 # Keeps the computer awake while converting/uploading.
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-public static class VVPower { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }
+public static class VVPower {
+  [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint f);
+  public static void StayAwake() { SetThreadExecutionState(0x80000001u); }  // ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+  public static void Normal() { SetThreadExecutionState(0x80000000u); }     // ES_CONTINUOUS
+}
 '@
 
 # All changing state lives in one table (event handlers can then update it safely).
@@ -268,9 +272,20 @@ function Refresh-Existing {
 }
 
 # ------------------------------------------------------------------ choosing the file
+$VideoExt = @('.mp4', '.mov', '.mkv', '.avi', '.m4v', '.wmv', '.webm', '.mts', '.m2ts', '.mpg', '.mpeg', '.ts', '.mxf', '.3gp', '.flv')
+$ImageExt = @('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.heic', '.tif', '.tiff')
 function Pick-File($path) {
   if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
   $fi = Get-Item -LiteralPath $path
+  $ext = $fi.Extension.ToLower()
+  if ($ImageExt -contains $ext) {
+    Show-Error "זה קובץ תמונה ולא סרט.`nאת קובץ הסרט גוררים לריבוע המקווקו. פוסטר בוחרים בכפתור ""בחירת פוסטר""."
+    return
+  }
+  if (($VideoExt -notcontains $ext) -and ($fi.Name -ine 'index.m3u8')) {
+    $a = [Windows.Forms.MessageBox]::Show($form, "הקובץ $($fi.Name) לא נראה כמו קובץ וידאו.`nלהשתמש בו בכל זאת?", 'העלאת סרט', 'YesNo', 'Question', 'Button2', 'RtlReading,RightAlign')
+    if ($a -ne 'Yes') { return }
+  }
   $S.File = $fi
   $S.Prepared = ($fi.Name -ieq 'index.m3u8') -and (Test-Path -LiteralPath (Join-Path $fi.DirectoryName 'enc.key'))
   if ($S.Prepared) {
@@ -330,7 +345,7 @@ function Start-Work {
   Set-Busy $true
   $openAdmin.Visible = $false
   try { Refresh-Existing } catch { Show-Error 'אין חיבור לאתר. בדקו את החיבור לאינטרנט ונסו שוב.'; Set-Busy $false; return }
-  [VVPower]::SetThreadExecutionState(0x80000001) | Out-Null
+  [VVPower]::StayAwake()
 
   if ($S.Prepared) {
     $S.Work = $fi.DirectoryName
@@ -513,7 +528,7 @@ function Poster-Bytes($path) {
 function Finish-Work {
   $S.Phase = 'idle'
   $timer.Stop()
-  [VVPower]::SetThreadExecutionState(0x80000000) | Out-Null
+  [VVPower]::Normal()
   $titleOk = $true
   try {
     $body = [Text.Encoding]::UTF8.GetBytes((@{ title = $S.Title; description = $S.Desc } | ConvertTo-Json -Compress))
@@ -545,7 +560,7 @@ function Finish-Work {
 function Stop-Work {
   $S.Phase = 'idle'
   $timer.Stop()
-  [VVPower]::SetThreadExecutionState(0x80000000) | Out-Null
+  [VVPower]::Normal()
   if ($S.Proc -and -not $S.Proc.HasExited) { try { $S.Proc.Kill() } catch {} }
   $S.Proc = $null
   $pct.Text = ''; $bar.Visible = $false
