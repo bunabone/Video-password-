@@ -11,13 +11,20 @@ const types = {
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
+  ".png": "image/png",
 };
 const files = {};
 (function walk(dir) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p);
-    else if (types[extname(name)]) files["/" + relative(root, p)] = { type: types[extname(name)], body: readFileSync(p, "utf8") };
+    else if (types[extname(name)]) {
+      const type = types[extname(name)];
+      const binary = !type.startsWith("text/");
+      files["/" + relative(root, p)] = binary
+        ? { type, b64: readFileSync(p).toString("base64") } // images: stored as base64, decoded by the Worker
+        : { type, body: readFileSync(p, "utf8") };
+    }
   }
 })(root);
 

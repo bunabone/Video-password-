@@ -5,8 +5,9 @@
   --line: #2c313c;
   --text: #e8eaef;
   --muted: #9aa1ae;
-  --accent: #4f8cff;
-  --accent-2: #3a74e0;
+  --accent: #1597d6;   /* Frames Productions blue */
+  --accent-2: #0f7db5;
+  --brand-orange: #f7931e;
   --danger: #ef5b5b;
   --ok: #3ecf8e;
   --warn: #f0b44c;
@@ -141,10 +142,10 @@ button.danger:hover { background: #2a1717; }
 .seek:hover .track { top: 6px; height: 6px; }
 .seek .buf, .seek .played { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
 .seek .buf { background: rgba(255, 255, 255, .4); }
-.seek .played { background: var(--accent); }
+.seek .played { background: linear-gradient(to right, var(--accent), var(--brand-orange)); }
 .seek .knob {
   position: absolute; top: 3px; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%;
-  background: var(--accent); transform: scale(0); transition: transform .1s;
+  background: var(--brand-orange); transform: scale(0); transition: transform .1s;
 }
 .seek:hover .knob { transform: scale(1); }
 
@@ -180,6 +181,15 @@ button.danger:hover { background: #2a1717; }
   .time { font-size: .8rem; margin: 0 4px; }
 }
 .notice { margin-top: 12px; }
+
+/* ---------- branding ---------- */
+.brand-logo { display: block; width: 100%; max-width: 230px; height: auto; margin: 0 auto 18px; }
+.brand-logo.small-logo { max-width: 150px; }
+.card .brand-logo + h1 { text-align: center; }
+.card .brand-logo ~ p.muted { text-align: center; }
+.brand-row { display: flex; align-items: center; gap: 14px; }
+.brand-mini { height: 48px; width: auto; display: block; }
+@media (max-width: 560px) { .brand-mini { height: 38px; } }
 
 /* ---------- admin ---------- */
 .admin { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }

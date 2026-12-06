@@ -71,6 +71,7 @@ function servePage(path) {
   const file = ASSETS[PAGE_ALIASES[path] || path];
   if (!file) return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain" } });
   const isHtml = file.type.startsWith("text/html");
+  if (file.b64 && !file.body) file.body = Uint8Array.from(atob(file.b64), (ch) => ch.charCodeAt(0));
   return new Response(file.body, {
     headers: {
       "Content-Type": file.type,
