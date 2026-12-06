@@ -55,6 +55,10 @@ async function route(request, env, ctx) {
 
   if (p.startsWith("/api/admin/")) return adminRoute(request, env, p.slice("/api/admin/".length), m);
 
+  // public film invitation page (poster, title, synopsis + code box) and its images
+  const f = p.match(/^\/f\/([a-z0-9]{6,12})(?:\/(poster|og)\.jpg)?\/?$/);
+  if (f && (m === "GET" || m === "HEAD")) return f[2] ? publicPoster(env, f[1], f[2]) : filmPage(request, env, f[1]);
+
   if (m === "GET" || m === "HEAD") return servePage(p);
   return json({ error: "לא נמצא" }, 404);
 }
@@ -68,6 +72,7 @@ function servePage(path) {
     const clean = Object.keys(PAGE_ALIASES).find((k) => PAGE_ALIASES[k] === path);
     if (clean) return new Response(null, { status: 301, headers: { Location: clean } });
   }
+  if (path === "/film.html") path = "/404"; // template, only served through /f/<id>
   const file = ASSETS[PAGE_ALIASES[path] || path];
   if (!file) return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain" } });
   const isHtml = file.type.startsWith("text/html");
@@ -750,7 +755,15 @@ async function videoInfo(env, video) {
     description: saved.description || "",
     label: saved.label || "", // internal note, shown only in the admin page
     poster: saved.poster ? `/v/${video}/poster?v=${saved.poster}` : null,
+    pub: saved.pub || null, // id of the public film link /f/<pub>
   };
+  if (!saved.pub && (await env.VIDEOS.head(`${video}/index.m3u8`))) {
+    // give every film a short public link id (once)
+    saved.pub = randomId(8);
+    info.pub = saved.pub;
+    await env.CODES.put("pub:" + saved.pub, video);
+    await env.CODES.put("vinfo:" + video, JSON.stringify(saved));
+  }
   if (!info.duration) {
     const pl = await env.VIDEOS.get(`${video}/index.m3u8`);
     if (pl) {
@@ -784,23 +797,32 @@ async function putPoster(request, env, video) {
   const len = Number(request.headers.get("Content-Length") || 0);
   if (!len) throw new HttpError(411, "חסר Content-Length");
   if (len > 8 * 1024 * 1024) throw new HttpError(413, "התמונה גדולה מדי (עד 8MB)");
-  await env.VIDEOS.put(`${video}/poster.jpg`, request.body, { httpMetadata: { contentType: type } });
+  const og = new URL(request.url).searchParams.get("size") === "og";
+  await env.VIDEOS.put(`${video}/${og ? "poster-og" : "poster"}.jpg`, request.body, { httpMetadata: { contentType: type } });
   const saved = (await env.CODES.get("vinfo:" + video, "json")) || {};
+  if (og) {
+    saved.posterOg = Date.now().toString(36);
+    await env.CODES.put("vinfo:" + video, JSON.stringify(saved));
+    return json({ ok: true });
+  }
   saved.poster = Date.now().toString(36);
   await env.CODES.put("vinfo:" + video, JSON.stringify(saved));
   return json({ ok: true, info: await videoInfo(env, video) });
 }
 async function deletePoster(env, video) {
   if (!VIDEO_RE.test(video)) throw new HttpError(400, "שם סרטון לא תקין");
-  await env.VIDEOS.delete(`${video}/poster.jpg`);
+  await env.VIDEOS.delete([`${video}/poster.jpg`, `${video}/poster-og.jpg`]);
   const saved = (await env.CODES.get("vinfo:" + video, "json")) || {};
   delete saved.poster;
+  delete saved.posterOg;
   await env.CODES.put("vinfo:" + video, JSON.stringify(saved));
   return json({ ok: true, info: await videoInfo(env, video) });
 }
 
 async function deleteVideo(env, video) {
   if (!VIDEO_RE.test(video)) throw new HttpError(400, "שם סרטון לא תקין");
+  const saved = await env.CODES.get("vinfo:" + video, "json");
+  if (saved && saved.pub) await env.CODES.delete("pub:" + saved.pub);
   await env.CODES.delete("vinfo:" + video);
   let deleted = 0;
   for (;;) {
@@ -900,6 +922,66 @@ function b64url(bytes) {
 function unb64url(str) {
   const s = atob(str.replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+
+function randomId(n) {
+  const abc = "abcdefghijkmnpqrstuvwxyz23456789";
+  return Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => abc[b % abc.length]).join("");
+}
+
+// ---------------------------------------------------------------- public film page /f/<id>
+// Anyone with the link sees the poster, title, length and synopsis (and WhatsApp shows a
+// preview card), but watching still needs a personal code typed in by the viewer.
+
+async function filmFromPub(env, id) {
+  const video = await env.CODES.get("pub:" + id);
+  if (!video) return null;
+  const saved = (await env.CODES.get("vinfo:" + video, "json")) || {};
+  return { video, saved, info: await videoInfo(env, video) };
+}
+
+async function publicPoster(env, id, which) {
+  const film = await filmFromPub(env, id);
+  if (!film || !film.saved.poster) return new Response("Not found", { status: 404 });
+  let obj = which === "og" && film.saved.posterOg ? await env.VIDEOS.get(`${film.video}/poster-og.jpg`) : null;
+  if (!obj) obj = await env.VIDEOS.get(`${film.video}/poster.jpg`);
+  if (!obj) return new Response("Not found", { status: 404 });
+  return new Response(obj.body, {
+    headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=3600", "Content-Length": String(obj.size), "X-Content-Type-Options": "nosniff" },
+  });
+}
+
+async function filmPage(request, env, id) {
+  const film = await filmFromPub(env, id);
+  if (!film) return new Response(null, { status: 302, headers: { Location: "/" } });
+  const origin = new URL(request.url).origin;
+  const { info, saved } = film;
+  const desc = (info.description || "צפייה פרטית בהזמנה אישית").replace(/\s+/g, " ").trim();
+  const ver = saved.posterOg || saved.poster;
+  const data = {
+    title: info.title,
+    description: info.description,
+    duration: info.duration,
+    poster: info.poster ? `/f/${id}/poster.jpg?v=${saved.poster}` : null,
+    video: film.video,
+  };
+  const page = ASSETS["/film.html"].body
+    .replaceAll("__OG_TITLE__", () => escHtml(info.title))
+    .replaceAll("__OG_DESC__", () => escHtml(desc.length > 200 ? desc.slice(0, 197) + "…" : desc))
+    .replaceAll("__OG_URL__", () => escHtml(`${origin}/f/${id}`))
+    .replace("__OG_IMAGE_TAGS__", () => info.poster
+      ? `<meta property="og:image" content="${escHtml(`${origin}/f/${id}/og.jpg?v=${ver}`)}">\n  <meta name="twitter:card" content="summary_large_image">`
+      : "")
+    .replace("__FILM_JSON__", () => JSON.stringify(data).replace(/</g, "\\u003c"));
+  return new Response(request.method === "HEAD" ? null : page, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-cache",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+    },
+  });
 }
 
 function randomHex(n) {

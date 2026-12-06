@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>__OG_TITLE__ · Frames Productions</title>
+  <meta name="description" content="__OG_DESC__">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Frames Productions">
+  <meta property="og:title" content="__OG_TITLE__">
+  <meta property="og:description" content="__OG_DESC__">
+  <meta property="og:url" content="__OG_URL__">
+  __OG_IMAGE_TAGS__
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#0f1115">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="film-page">
+    <article class="film-card" id="card">
+      <img class="film-poster hidden" id="poster" alt="">
+      <div class="film-body">
+        <img class="film-brand" src="/logo.png" alt="Frames Productions" width="640" height="468" style="height:44px;width:auto">
+        <h1 id="title"></h1>
+        <p class="muted" id="meta"></p>
+        <p class="film-desc" id="desc"></p>
+
+        <form id="form" autocomplete="off">
+          <label for="code">קוד הצפייה האישי שקיבלתם</label>
+          <input id="code" class="code-input" maxlength="9" placeholder="XXXX-XXXX" inputmode="text" autocapitalize="characters" spellcheck="false" required>
+          <button class="full" id="btn" type="submit">▶ לצפייה בסרט</button>
+          <div class="error" id="err" role="alert"></div>
+        </form>
+        <p class="private-note">הקוד והקישור אישיים ומיועדים לצפייה פרטית בלבד.<br>נא לא להעביר אותם לאחרים.</p>
+      </div>
+    </article>
+  </main>
+  <script>
+    const FILM = __FILM_JSON__;
+    const $ = (id) => document.getElementById(id);
+    const p2 = (n) => String(n).padStart(2, "0");
+
+    $("title").textContent = FILM.title;
+    if (FILM.duration) {
+      const m = Math.round(FILM.duration / 60);
+      $("meta").textContent = "אורך: " + (m < 60 ? m + " דקות" : Math.floor(m / 60) + ":" + p2(m % 60) + " שעות");
+    }
+    $("desc").textContent = FILM.description || "";
+    if (FILM.poster) {
+      $("poster").src = FILM.poster;
+      $("poster").alt = FILM.title;
+      $("poster").classList.remove("hidden");
+    } else {
+      $("card").classList.add("no-poster");
+    }
+
+    // Already watching this film on this device? go straight to the player.
+    fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then((me) => {
+      if (me && me.video === FILM.video) location.replace("/watch");
+    }).catch(() => {});
+
+    const input = $("code");
+    input.addEventListener("input", () => {
+      let v = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+      if (v.length > 4) v = v.slice(0, 4) + "-" + v.slice(4);
+      input.value = v;
+    });
+    $("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("err").textContent = "";
+      $("btn").disabled = true;
+      try {
+        const r = await fetch("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: input.value }),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || "שגיאה");
+        location.replace("/watch");
+      } catch (ex) {
+        $("err").textContent = ex.message;
+      } finally {
+        $("btn").disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

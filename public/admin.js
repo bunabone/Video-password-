@@ -432,7 +432,7 @@ $("codesBody").addEventListener("click", async (e) => {
           `זמין לצפייה עד: ${fmtUntil(c.expires)}`,
           ...(v.description ? [``, v.description] : []),
           ``,
-          `לצפייה: ${location.origin}/`,
+          `לצפייה: ${location.origin}/${v.pub ? "f/" + v.pub : ""}`,
           `קוד הצפייה האישי שלך: ${c.code}`,
           ``,
           `הקוד והקישור אישיים ומיועדים לצפייה פרטית בלבד.`,
@@ -532,7 +532,7 @@ async function loadVideos() {
         <td>${fmtLength(v.duration) || "—"}</td>
         <td>${v.ready ? '<span class="badge ok">מוכן לצפייה</span>' : '<span class="badge warn">חסרים קבצים</span>'}</td>
         <td>${fmt(v.uploaded)}</td>
-        <td class="actions"><button class="small" data-act="title">✎ עריכה: שם, תקציר, פוסטר</button>${v.ready ? `<a class="btn small ghost-link" href="/watch?preview=${encodeURIComponent(v.name)}" target="_blank" rel="noopener">▶ צפייה</a>` : ""}<button class="danger small" data-act="del">מחק סרטון</button></td>
+        <td class="actions"><button class="small" data-act="title">✎ עריכה: שם, תקציר, פוסטר</button>${v.pub ? '<button class="ghost small" data-act="link">העתק קישור לסרט</button>' : ""}${v.ready ? `<a class="btn small ghost-link" href="/watch?preview=${encodeURIComponent(v.name)}" target="_blank" rel="noopener">▶ צפייה</a>` : ""}<button class="danger small" data-act="del">מחק סרטון</button></td>
       </tr>`
         )
         .join("")
@@ -540,6 +540,12 @@ async function loadVideos() {
 }
 
 $("videosBody").addEventListener("click", async (e) => {
+  const lbtn = e.target.closest("button[data-act=link]");
+  if (lbtn) {
+    const v = videos.find((x) => x.name === lbtn.closest("tr").dataset.video);
+    await navigator.clipboard.writeText(`${location.origin}/f/${v.pub}`);
+    return toast("הקישור לדף הסרט הועתק (הצפייה עצמה דורשת קוד)");
+  }
   const tbtn = e.target.closest("button[data-act=title]");
   if (tbtn) return openFilmEditor(tbtn.closest("tr").dataset.video);
   const btn = e.target.closest("button[data-act=del]");
@@ -580,9 +586,9 @@ $("fdFile").addEventListener("change", () => {
 $("fdRemove").addEventListener("click", () => { fdRemovePoster = true; $("fdFile").value = ""; showPosterPreview(null); });
 $("fdCancel").addEventListener("click", () => $("filmDlg").close());
 // shrink big images in the browser before uploading (max 1400px, JPEG)
-async function shrinkImage(file) {
+async function shrinkImage(file, max) {
   const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = document.createElement("canvas");
   c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
   c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
@@ -598,8 +604,10 @@ $("filmForm").addEventListener("submit", async (e) => {
     const f = $("fdFile").files[0];
     if (f) {
       $("fdErr").textContent = "מעלה את הפוסטר…";
-      const blob = await shrinkImage(f);
+      const blob = await shrinkImage(f, 1400);
       await api(base + "/poster", { method: "PUT", body: blob, headers: { "Content-Type": "image/jpeg" } });
+      const small = await shrinkImage(f, 630); // for the WhatsApp / link preview card
+      await api(base + "/poster?size=og", { method: "PUT", body: small, headers: { "Content-Type": "image/jpeg" } });
     } else if (fdRemovePoster) {
       await api(base + "/poster", { method: "DELETE" });
     }

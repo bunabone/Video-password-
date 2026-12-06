@@ -37,12 +37,8 @@
   }
 
   // ----- film details: poster (shown on the player before Play) + synopsis under the player
-  if (me.poster) {
-    video.poster = me.poster;
-    $("filmPoster").src = me.poster;
-    $("filmPoster").classList.remove("hidden");
-  }
-  if (me.description || me.poster) {
+  if (me.poster) video.poster = me.poster;
+  if (me.description) {
     $("filmInfoTitle").textContent = me.title || "";
     $("filmDesc").textContent = me.description || "";
     $("filmInfo").classList.remove("hidden");

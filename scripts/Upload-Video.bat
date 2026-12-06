@@ -504,11 +504,11 @@ function Tick-Upload {
   }
 }
 
-# Shrinks the chosen image to at most 1400px and returns it as JPEG bytes.
-function Poster-Bytes($path) {
+# Shrinks the chosen image to at most $max pixels and returns it as JPEG bytes.
+function Poster-Bytes($path, $max) {
   $img = [Drawing.Image]::FromFile($path)
   try {
-    $scale = [Math]::Min(1.0, 1400.0 / [Math]::Max($img.Width, $img.Height))
+    $scale = [Math]::Min(1.0, [double]$max / [Math]::Max($img.Width, $img.Height))
     $w = [int]([Math]::Round($img.Width * $scale)); $h = [int]([Math]::Round($img.Height * $scale))
     $bmp = New-Object Drawing.Bitmap($w, $h)
     $g = [Drawing.Graphics]::FromImage($bmp)
@@ -537,8 +537,10 @@ function Finish-Work {
   $posterOk = $true
   if ($S.Poster) {
     try {
-      $pb = Poster-Bytes $S.Poster
+      $pb = Poster-Bytes $S.Poster 1400
       Invoke-RestMethod -Uri "$Site/api/admin/videos/$($S.Name)/poster" -Method Put -Body $pb -ContentType 'image/jpeg' -WebSession $ws | Out-Null
+      $pb = Poster-Bytes $S.Poster 630   # small copy for the WhatsApp link preview
+      Invoke-RestMethod -Uri "$Site/api/admin/videos/$($S.Name)/poster?size=og" -Method Put -Body $pb -ContentType 'image/jpeg' -WebSession $ws | Out-Null
     } catch { $posterOk = $false }
   }
   if (-not $S.Prepared) { Remove-Item -Recurse -Force $S.Work -ErrorAction SilentlyContinue }
