@@ -707,9 +707,30 @@ $("uploadBtn").addEventListener("click", async () => {
 });
 
 // ---------------- init
-{ // default: a week from today, until the end of that day
-  const d = new Date(Date.now() + 7 * 86400e3);
-  d.setHours(23, 59, 0, 0);
+// Expiry picker: quick buttons + separate date and time fields, with a plain-language summary.
+function syncExpires() {
+  const date = $("expDate").value, time = $("expTime").value || "23:59";
+  const d = date ? new Date(`${date}T${time}`) : null;
+  if (!d || isNaN(d)) {
+    $("expires").value = "";
+    $("expSummary").textContent = "בחר תאריך";
+    return;
+  }
   $("expires").value = toLocalInput(d);
+  const day = d.toLocaleDateString("he-IL", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
+  $("expSummary").textContent = `הקוד יהיה בתוקף עד ${day}, בשעה ${time}` + (d < new Date() ? " (התאריך כבר עבר!)" : "");
 }
+function setExpires(d) {
+  const [date, time] = toLocalInput(d).split("T");
+  $("expDate").value = date;
+  $("expTime").value = time.slice(0, 5);
+  syncExpires();
+}
+const daysFromNow = (n) => { const d = new Date(Date.now() + n * 86400e3); d.setHours(23, 59, 0, 0); return d; };
+$("expQuick").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-days]");
+  if (b) setExpires(daysFromNow(Number(b.dataset.days)));
+});
+["input", "change"].forEach((ev) => { $("expDate").addEventListener(ev, syncExpires); $("expTime").addEventListener(ev, syncExpires); });
+setExpires(daysFromNow(7)); // default: a week from today, until the end of that day
 fetch("/api/admin/codes").then((r) => (r.ok ? showApp() : showLogin()));

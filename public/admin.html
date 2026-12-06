@@ -159,8 +159,19 @@
             <div>
               <label for="video">סרטון</label>
               <select id="video" required></select>
-              <label for="expires">בתוקף עד</label>
-              <input id="expires" type="datetime-local" required>
+              <label for="expDate">בתוקף עד</label>
+              <div class="exp-quick" id="expQuick">
+                <button type="button" class="ghost small" data-days="7">שבוע</button>
+                <button type="button" class="ghost small" data-days="14">שבועיים</button>
+                <button type="button" class="ghost small" data-days="30">חודש</button>
+                <button type="button" class="ghost small" data-days="90">3 חודשים</button>
+              </div>
+              <div class="exp-row">
+                <input id="expDate" type="date" required aria-label="תאריך">
+                <input id="expTime" type="time" required aria-label="שעה">
+              </div>
+              <input id="expires" type="hidden">
+              <div class="muted exp-summary" id="expSummary"></div>
             </div>
             <div>
               <label for="maxDevices">מספר מכשירים מותר לקוד</label>
