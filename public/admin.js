@@ -16,6 +16,8 @@ async function api(path, opts = {}) {
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+const previewLink = (name) =>
+  `<a href="/watch?preview=${encodeURIComponent(name)}" target="_blank" rel="noopener" title="צפייה כמנהל (לא נספרת בסטטיסטיקה)">${esc(name)}</a>`;
 function fmt(d) {
   return d ? new Date(d).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" }) : "—";
 }
@@ -144,7 +146,7 @@ function renderViews() {
       return `<tr>
         <td>${esc(v.name)}</td>
         <td class="code">${esc(v.code)}</td>
-        <td>${esc(v.video)}</td>
+        <td>${previewLink(v.video)}</td>
         <td>${fmt(v.started_at)}</td>
         <td>${fmt(v.last_seen)}</td>
         <td>${dur(v.watched)}</td>
@@ -200,7 +202,7 @@ function renderCodes() {
       (c) => `<tr data-code="${esc(c.code)}">
       <td>${esc(c.name)}</td>
       <td class="code">${esc(c.code)}</td>
-      <td>${esc(c.video)}</td>
+      <td>${previewLink(c.video)}</td>
       <td>${fmt(c.expires)}</td>
       <td>${status(c)}</td>
       <td>${c.devicesUsed}/${c.maxDevices || "∞"}</td>
@@ -315,10 +317,10 @@ async function loadVideos() {
     ? videos
         .map(
           (v) => `<tr data-video="${esc(v.name)}">
-        <td>${esc(v.name)}</td>
+        <td>${previewLink(v.name)}</td>
         <td>${v.ready ? '<span class="badge ok">מוכן לצפייה</span>' : '<span class="badge warn">חסרים קבצים</span>'}</td>
         <td>${fmt(v.uploaded)}</td>
-        <td><button class="danger small" data-act="del">מחק סרטון</button></td>
+        <td class="actions">${v.ready ? `<a class="btn small" href="/watch?preview=${encodeURIComponent(v.name)}" target="_blank" rel="noopener">▶ צפייה</a>` : ""}<button class="danger small" data-act="del">מחק סרטון</button></td>
       </tr>`
         )
         .join("")

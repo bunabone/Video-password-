@@ -81,7 +81,7 @@ button.ghost { background: transparent; color: var(--text); border: 1px solid va
 button.ghost:hover { background: var(--panel-2); }
 button.danger { background: transparent; color: var(--danger); border: 1px solid #5a2a2a; }
 button.danger:hover { background: #2a1717; }
-button.small { padding: 5px 10px; font-size: .85rem; font-weight: 500; }
+.btn.small, button.small { padding: 5px 10px; font-size: .85rem; font-weight: 500; }
 .full { width: 100%; margin-top: 18px; }
 .error { color: var(--danger); min-height: 1.5em; margin-top: 10px; font-size: .95rem; }
 

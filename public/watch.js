@@ -6,12 +6,25 @@
   const wm2 = $("wm2");
   const err = $("err");
 
-  const me = await fetch("/api/me").then((r) => (r.ok ? r.json() : null));
-  if (!me) return location.replace("/");
-
-  $("hello").textContent = "שלום " + me.name;
-  $("exp").textContent =
-    "הגישה בתוקף עד " + new Date(me.expires).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" });
+  // Admin preview (/watch?preview=<video>): no viewer code, nothing is logged, no watermark.
+  const previewVideo = new URLSearchParams(location.search).get("preview");
+  let me;
+  if (previewVideo) {
+    const isAdmin = await fetch("/api/admin/whoami").then((r) => r.ok);
+    if (!isAdmin) return location.replace("/admin");
+    me = { name: "מנהל", video: previewVideo, code: "" };
+    $("hello").textContent = "תצוגה מקדימה: " + previewVideo;
+    $("exp").textContent = "צפייה כמנהל. לא נספרת בסטטיסטיקה ולא משתמשת בקוד.";
+    wm.style.display = "none";
+    wm2.style.display = "none";
+    $("logout").textContent = "חזרה לניהול";
+  } else {
+    me = await fetch("/api/me").then((r) => (r.ok ? r.json() : null));
+    if (!me) return location.replace("/");
+    $("hello").textContent = "שלום " + me.name;
+    $("exp").textContent =
+      "הגישה בתוקף עד " + new Date(me.expires).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" });
+  }
 
   // ----- watermark: viewer name + code, moves around so it can't be cropped out
   const label = me.name + " · " + me.code;
@@ -228,7 +241,7 @@
   const dur = () => (Number.isFinite(video.duration) ? video.duration : null);
   video.addEventListener("playing", async () => {
     lastT = video.currentTime;
-    if (viewId || starting) return;
+    if (viewId || starting || previewVideo) return; // admin previews are never logged
     starting = true;
     try {
       const r = await fetch("/api/view/start", {
@@ -266,7 +279,7 @@
 
   // Re-check access every 5 minutes; stop playback if the code was revoked/expired.
   setInterval(async () => {
-    const r = await fetch("/api/me");
+    const r = await fetch(previewVideo ? "/api/admin/whoami" : "/api/me");
     if (r.status === 401) {
       video.pause();
       video.removeAttribute("src");
@@ -276,6 +289,7 @@
   }, 5 * 60 * 1000);
 
   $("logout").addEventListener("click", async () => {
+    if (previewVideo) return location.assign("/admin");
     ping(false);
     await fetch("/api/logout", { method: "POST" });
     location.replace("/");

@@ -143,6 +143,12 @@ async function viewerSession(request, env, full) {
   return { code: s.c, video: s.v, rec };
 }
 
+async function adminSessionOk(request, env) {
+  const tok = parseCookies(request).adm;
+  const s = tok && (await verify(env, tok));
+  return !!(s && s.t === "a");
+}
+
 function codeProblem(rec) {
   if (!rec) return "קוד שגוי";
   if (rec.revoked) return "הקוד בוטל";
@@ -170,9 +176,12 @@ async function serveVideoFile(request, env, video, file) {
     throw new HttpError(404, "לא נמצא");
   }
 
-  const full = !file.endsWith(".ts");
-  const s = await viewerSession(request, env, full);
-  if (s.video !== video) throw new HttpError(403, "אין הרשאה לסרטון זה");
+  // A logged-in admin may preview any video without a viewer code (these views are never logged).
+  if (!(await adminSessionOk(request, env))) {
+    const full = !file.endsWith(".ts");
+    const s = await viewerSession(request, env, full);
+    if (s.video !== video) throw new HttpError(403, "אין הרשאה לסרטון זה");
+  }
 
   const obj = await env.VIDEOS.get(key);
   if (!obj) throw new HttpError(404, "הקובץ לא נמצא");
@@ -335,6 +344,7 @@ async function adminRoute(request, env, sub, m) {
     return json({ ok: true });
   }
 
+  if (sub === "whoami" && m === "GET") return json({ ok: true });
   if (sub === "tool" && m === "GET") return toolDownload(request);
   if (sub === "views" && m === "GET") return listViews(request, env);
   if (sub === "videos" && m === "GET") return listVideos(env);
