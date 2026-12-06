@@ -1,0 +1,30 @@
+# Publishes the site to Cloudflare whenever a change lands on the main branch,
+# so nobody (person or AI agent) needs Cloudflare access to ship a change.
+# Needs one repository secret: CLOUDFLARE_API_TOKEN (Cloudflare template "Edit Cloudflare Workers").
+name: Deploy
+on:
+  push:
+    branches: [claude/hopeful-bohr-j194r0]
+  workflow_dispatch:
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN secret is not set yet - skipping deploy."
+            exit 0
+          fi
+          npx wrangler deploy

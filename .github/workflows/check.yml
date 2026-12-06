@@ -1,0 +1,21 @@
+# Runs on every pull request (from any person or AI agent): makes sure the site still builds
+# and every JavaScript file is valid, before the change is merged.
+name: Check
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the bundled pages
+        run: node scripts/build-assets.mjs
+      - name: Syntax-check every JavaScript file
+        run: |
+          for f in src/*.js public/*.js scripts/*.mjs pages/dist/_worker.js; do
+            node --check "$f" || exit 1
+          done
