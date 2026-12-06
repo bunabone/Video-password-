@@ -17,8 +17,11 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 const videoTitle = (name) => (videos.find((v) => v.name === name) || {}).title || name;
+// what the admin sees: the title plus the internal note ("לעזוב את גן עדן · כתוביות בעברית")
+const adminTitle = (v) => (v.title || v.name) + (v.label ? " · " + v.label : "");
+const adminTitleOf = (name) => adminTitle(videos.find((v) => v.name === name) || { name });
 const previewLink = (name) =>
-  `<a href="/watch?preview=${encodeURIComponent(name)}" target="_blank" rel="noopener" title="צפייה כמנהל (לא נספרת בסטטיסטיקה)">${esc(videoTitle(name))}</a>`;
+  `<a href="/watch?preview=${encodeURIComponent(name)}" target="_blank" rel="noopener" title="צפייה כמנהל (לא נספרת בסטטיסטיקה)">${esc(adminTitleOf(name))}</a>`;
 // 15/12/2026
 function fmtDate(d) {
   const x = new Date(d), p = (n) => String(n).padStart(2, "0");
@@ -400,6 +403,7 @@ function renderCodes() {
         <button class="ghost small" data-act="copy">העתק הודעה</button>
         <button class="ghost small" data-act="views">צפיות</button>
         <button class="ghost small" data-act="extend">שנה תוקף</button>
+        <button class="ghost small" data-act="rename">שנה שם</button>
         <button class="ghost small" data-act="reset" title="מאפשר לצופה להיכנס ממכשיר חדש">אפס מכשירים</button>
         <button class="danger small" data-act="${c.revoked ? "restore" : "revoke"}">${c.revoked ? "שחזר" : "בטל"}</button>
         <button class="danger small" data-act="delete">מחק</button>
@@ -449,6 +453,12 @@ $("codesBody").addEventListener("click", async (e) => {
         const d = new Date(v.trim().replace(" ", "T"));
         if (isNaN(d)) return alert("תאריך לא תקין");
         await api("codes/" + code, { method: "PATCH", body: JSON.stringify({ expires: d.toISOString() }) });
+        break;
+      }
+      case "rename": {
+        const n = prompt("שם הצופה (יופיע בסימן המים, ברשימת הצפיות ובמיילים):", c.name);
+        if (n === null || !n.trim()) return;
+        await api("codes/" + code, { method: "PATCH", body: JSON.stringify({ name: n.trim() }) });
         break;
       }
       case "reset":
@@ -506,11 +516,11 @@ async function loadVideos() {
   const sel = $("video");
   const prev = sel.value;
   sel.innerHTML = videos.length
-    ? videos.map((v) => `<option value="${esc(v.name)}">${esc(v.title || v.name)}${v.ready ? "" : " (לא מוכן)"}</option>`).join("")
+    ? videos.map((v) => `<option value="${esc(v.name)}">${esc(adminTitle(v))}${v.ready ? "" : " (לא מוכן)"}</option>`).join("")
     : '<option value="">— קודם יש להעלות סרטון —</option>';
   if (prev) sel.value = prev;
   const vf = $("vfVideo"), vprev = vf.value;
-  vf.innerHTML = '<option value="">כל הסרטונים</option>' + videos.map((v) => `<option value="${esc(v.name)}">${esc(v.title || v.name)}</option>`).join("");
+  vf.innerHTML = '<option value="">כל הסרטונים</option>' + videos.map((v) => `<option value="${esc(v.name)}">${esc(adminTitle(v))}</option>`).join("");
   vf.value = vprev;
   if (codes.length) renderCodes(); // show film titles instead of file names
 
@@ -552,6 +562,7 @@ function openFilmEditor(name) {
   $("fdName").textContent = name;
   $("fdTitle").value = v.title || name;
   $("fdDesc").value = v.description || "";
+  $("fdLabel").value = v.label || "";
   $("fdFile").value = "";
   $("fdErr").textContent = "";
   showPosterPreview(v.poster);
@@ -583,7 +594,7 @@ $("filmForm").addEventListener("submit", async (e) => {
   $("fdSave").disabled = true;
   const base = "videos/" + encodeURIComponent(fdVideo);
   try {
-    await api(base, { method: "PATCH", body: JSON.stringify({ title: $("fdTitle").value, description: $("fdDesc").value }) });
+    await api(base, { method: "PATCH", body: JSON.stringify({ title: $("fdTitle").value, label: $("fdLabel").value, description: $("fdDesc").value }) });
     const f = $("fdFile").files[0];
     if (f) {
       $("fdErr").textContent = "מעלה את הפוסטר…";

@@ -748,6 +748,7 @@ async function videoInfo(env, video) {
     title: saved.title || video,
     duration: saved.duration || null,
     description: saved.description || "",
+    label: saved.label || "", // internal note, shown only in the admin page
     poster: saved.poster ? `/v/${video}/poster?v=${saved.poster}` : null,
   };
   if (!info.duration) {
@@ -770,6 +771,7 @@ async function updateVideo(request, env, video) {
   const saved = (await env.CODES.get("vinfo:" + video, "json")) || {};
   if (b.title !== undefined) saved.title = String(b.title).trim().slice(0, 120);
   if (b.description !== undefined) saved.description = String(b.description).trim().slice(0, 3000);
+  if (b.label !== undefined) saved.label = String(b.label).trim().slice(0, 80);
   await env.CODES.put("vinfo:" + video, JSON.stringify(saved));
   return json({ ok: true, info: await videoInfo(env, video) });
 }
