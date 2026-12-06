@@ -348,19 +348,32 @@ $("folder").addEventListener("change", () => {
 
 $("uploadBtn").addEventListener("click", async () => {
   $("uploadErr").textContent = "";
+  $("progText").textContent = "בודק את הקבצים…";
   const name = $("vname").value.trim();
   if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(name)) {
-    $("uploadErr").textContent = "שם הסרטון: אותיות אנגליות קטנות, ספרות, מקף או קו תחתון בלבד";
+    $("progText").textContent = "";
+    $("uploadErr").textContent = "שם הסרטון באתר: אותיות אנגליות קטנות, ספרות, מקף או קו תחתון בלבד (למשל my-movie)";
     return;
   }
-  const all = [...$("folder").files].filter((f) => /(\.ts|\.m3u8|^enc\.key)$/.test(f.name));
-  const segs = all.filter((f) => f.name.endsWith(".ts"));
-  const playlist = all.find((f) => f.name === "index.m3u8");
-  const key = all.find((f) => f.name === "enc.key");
-  if (!playlist || !key || !segs.length) {
-    $("uploadErr").textContent = "התיקייה צריכה להכיל index.m3u8, enc.key וקבצי .ts (הכן אותה עם הסקריפט prepare-video)";
-    return;
+  const fail = (msg) => {
+    $("uploadErr").textContent = msg;
+    $("uploadErr").scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+  const picked = [...$("folder").files];
+  if (!picked.length) {
+    return fail('לא נבחרה תיקייה. לוחצים "Choose Files", בוחרים את התיקייה, ובחלון שהדפדפן מציג מאשרים "העלאה" (Upload).');
   }
+  // Use exactly one converted-video folder (the one holding index.m3u8), even if a parent folder was picked.
+  const dirOf = (f) => (f.webkitRelativePath || f.name).split("/").slice(0, -1).join("/");
+  const dirs = [...new Set(picked.filter((f) => f.name === "index.m3u8").map(dirOf))];
+  if (!dirs.length) return fail("לא נמצא index.m3u8 בתיקייה שנבחרה. בוחרים את התיקייה שנוצרה בהמרה (בדרך כלל out\\video).");
+  if (dirs.length > 1) return fail("בתיקייה שנבחרה יש כמה סרטונים (" + dirs.join(", ") + "). בוחרים את התיקייה של סרטון אחד.");
+  const inDir = picked.filter((f) => dirOf(f) === dirs[0]);
+  const segs = inDir.filter((f) => f.name.endsWith(".ts"));
+  const playlist = inDir.find((f) => f.name === "index.m3u8");
+  const key = inDir.find((f) => f.name === "enc.key");
+  if (!key || !segs.length) return fail("בתיקייה " + dirs[0] + " חסרים קבצים (enc.key או קבצי .ts). ייתכן שההמרה לא הסתיימה.");
+  $("progText").textContent = `נמצאו ${segs.length + 2} קבצים בתיקייה ${dirs[0]}, מתחיל העלאה…`;
   if (videos.some((v) => v.name === name) && !confirm(`סרטון בשם "${name}" כבר קיים. להחליף אותו?`)) return;
 
   const order = [...segs, key, playlist]; // playlist last => video becomes "ready" only when complete

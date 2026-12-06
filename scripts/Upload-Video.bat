@@ -64,7 +64,7 @@ if (-not $InFile) {
   $owner.Activate()
   $dlg = New-Object System.Windows.Forms.OpenFileDialog
   $dlg.Title = 'Choose the video to upload'
-  $dlg.Filter = 'Video files|*.mp4;*.mov;*.mkv;*.avi;*.m4v;*.wmv;*.webm;*.mts;*.m2ts|All files|*.*'
+  $dlg.Filter = 'Video files|*.mp4;*.mov;*.mkv;*.avi;*.m4v;*.wmv;*.webm;*.mts;*.m2ts|Already converted folder (index.m3u8)|index.m3u8|All files|*.*'
   $res = $dlg.ShowDialog($owner)
   $owner.Dispose()
   if ($res -ne [System.Windows.Forms.DialogResult]::OK) { exit 0 }
@@ -97,6 +97,18 @@ while (-not $ok) {
 
 # ---- 3. work folder (a finished conversion of the same file is reused after an interrupted upload)
 $existing = @((Invoke-RestMethod -Uri "$Site/api/admin/videos" -WebSession $ws).videos | ForEach-Object { $_.name })
+# An already-converted folder (index.m3u8 + enc.key next to it) is uploaded as-is.
+$Prepared = ($fi.Name -ieq 'index.m3u8') -and (Test-Path -LiteralPath (Join-Path $fi.DirectoryName 'enc.key'))
+if ($Prepared) {
+  $Work = $fi.DirectoryName
+  $base = $fi.Directory.Name.ToLower() -replace '[^a-z0-9_-]+', '-' -replace '^[-_]+|[-_]+$', ''
+  if ($base.Length -gt 30) { $base = $base.Substring(0, 30).TrimEnd('-', '_') }
+  if (-not $base) { $base = 'video' }
+  $Name = $base
+  $i = 2
+  while ($existing -contains $Name) { $Name = "$base-$i"; $i++ }
+  Write-Host "Already converted folder: uploading it as '$Name' without converting again." -ForegroundColor Green
+} else {
 $sha = [Security.Cryptography.SHA1]::Create()
 $hashBytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$($fi.FullName)|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"))
 $hash = (([BitConverter]::ToString($hashBytes) -replace '-', '').Substring(0, 10)).ToLower()
@@ -146,6 +158,7 @@ if (Test-Path $Marker) {
   Remove-Item -Force $Info
   Set-Content -Path $Marker -Value $Name -Encoding ASCII
 }
+}
 
 # ---- 5. upload (segments first, the playlist last, so the video only becomes "ready" when complete)
 $segs = @(Get-ChildItem -LiteralPath $Work -File | Where-Object { $_.Name -like '*.ts' } | Sort-Object Name | ForEach-Object { $_.FullName })
@@ -175,7 +188,7 @@ foreach ($f in $all) {
 }
 Write-Progress -Activity "Uploading $Name" -Completed
 
-Remove-Item -Recurse -Force $Work
+if (-not $Prepared) { Remove-Item -Recurse -Force $Work }  # never delete a folder the user picked
 Write-Host ''
 Write-Host "DONE. The video is on the site as '$Name'." -ForegroundColor Green
 Write-Host 'Opening the admin page: go to the codes tab to create viewer codes.'
