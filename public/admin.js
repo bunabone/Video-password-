@@ -516,7 +516,7 @@ async function loadVideos() {
         <td>${fmtLength(v.duration) || "—"}</td>
         <td>${v.ready ? '<span class="badge ok">מוכן לצפייה</span>' : '<span class="badge warn">חסרים קבצים</span>'}</td>
         <td>${fmt(v.uploaded)}</td>
-        <td class="actions">${v.ready ? `<a class="btn small" href="/watch?preview=${encodeURIComponent(v.name)}" target="_blank" rel="noopener">▶ צפייה</a>` : ""}<button class="ghost small" data-act="title">פרטי הסרט</button><button class="danger small" data-act="del">מחק סרטון</button></td>
+        <td class="actions"><button class="small" data-act="title">✎ עריכה: שם, תקציר, פוסטר</button>${v.ready ? `<a class="btn small ghost-link" href="/watch?preview=${encodeURIComponent(v.name)}" target="_blank" rel="noopener">▶ צפייה</a>` : ""}<button class="danger small" data-act="del">מחק סרטון</button></td>
       </tr>`
         )
         .join("")
