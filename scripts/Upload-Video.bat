@@ -64,7 +64,7 @@ if (-not $InFile) {
   $owner.Activate()
   $dlg = New-Object System.Windows.Forms.OpenFileDialog
   $dlg.Title = 'Choose the video to upload'
-  $dlg.Filter = 'Video files|*.mp4;*.mov;*.mkv;*.avi;*.m4v;*.wmv;*.webm;*.mts;*.m2ts|Already converted folder (index.m3u8)|index.m3u8|All files|*.*'
+  $dlg.Filter = 'Videos, or index.m3u8 of a converted folder|*.mp4;*.mov;*.mkv;*.avi;*.m4v;*.wmv;*.webm;*.mts;*.m2ts;index.m3u8|All files|*.*'
   $res = $dlg.ShowDialog($owner)
   $owner.Dispose()
   if ($res -ne [System.Windows.Forms.DialogResult]::OK) { exit 0 }
