@@ -203,6 +203,8 @@ td.code { font-family: ui-monospace, Consolas, monospace; direction: ltr; text-a
 .row { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
 .row > * { flex: 1 1 200px; }
 .row > button { flex: 0 0 auto; }
+.pw-wrap { display: flex; gap: 8px; }
+.pw-wrap input { flex: 1; }
 .stats { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
 .stats > div { background: var(--panel-2); border-radius: 8px; padding: 10px 16px; min-width: 120px; }
 .stats b { display: block; font-size: 1.4rem; }

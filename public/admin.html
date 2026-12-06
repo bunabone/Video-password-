@@ -15,7 +15,11 @@
       <input type="text" name="username" value="admin" autocomplete="username" tabindex="-1" aria-hidden="true"
              style="position:absolute;opacity:0;width:1px;height:1px;pointer-events:none">
       <label for="pw">סיסמת מנהל</label>
-      <input id="pw" type="password" autocomplete="current-password" required>
+      <div class="pw-wrap">
+        <input id="pw" type="password" autocomplete="current-password" required dir="ltr">
+        <button type="button" class="ghost small" id="pwShow">הצג</button>
+      </div>
+      <div class="small" id="pwHint" style="color:var(--warn);min-height:1.2em;margin-top:6px"></div>
       <button class="full" type="submit">כניסה</button>
       <div class="error" id="loginErr" role="alert"></div>
     </form>

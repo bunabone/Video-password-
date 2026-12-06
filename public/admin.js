@@ -45,13 +45,27 @@ $("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("loginErr").textContent = "";
   try {
-    await api("login", { method: "POST", body: JSON.stringify({ password: $("pw").value }) });
+    await api("login", { method: "POST", body: JSON.stringify({ password: $("pw").value.trim() }) });
     $("pw").value = "";
     showApp();
   } catch (ex) {
     $("loginErr").textContent = ex.message;
   }
 });
+$("pwShow").addEventListener("click", () => {
+  const show = $("pw").type === "password";
+  $("pw").type = show ? "text" : "password";
+  $("pwShow").textContent = show ? "הסתר" : "הצג";
+});
+function pwHint(e) {
+  const msgs = [];
+  if (/[֐-׿]/.test($("pw").value)) msgs.push("המקלדת בעברית: הסיסמה באנגלית, יש להחליף שפה (Alt+Shift) ולהקליד שוב.");
+  if (e && e.getModifierState && e.getModifierState("CapsLock")) msgs.push("Caps Lock דלוק.");
+  $("pwHint").textContent = msgs.join(" ");
+}
+$("pw").addEventListener("input", pwHint);
+$("pw").addEventListener("keyup", pwHint);
+
 $("logout").addEventListener("click", async () => {
   await api("logout", { method: "POST", body: "{}" }).catch(() => {});
   showLogin();
