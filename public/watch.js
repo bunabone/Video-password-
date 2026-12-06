@@ -48,24 +48,21 @@
     $("filmInfo").classList.remove("hidden");
   }
 
-  // ----- watermark: viewer name + code, moves around so it can't be cropped out
+  // ----- watermark: viewer name + code
   const label = me.name + " · " + me.code;
   wm.textContent = label;
   wm2.textContent = label;
-  function moveWatermark() {
-    const w = stage.clientWidth, h = stage.clientHeight;
-    const x = Math.random() * Math.max(0, w - wm.offsetWidth - 20) + 10;
-    const y = Math.random() * Math.max(0, h - wm.offsetHeight - 80) + 10;
-    wm.style.left = x + "px";
-    wm.style.top = y + "px";
-  }
+  // tiny and faint, fixed at the very bottom-left edge of the picture (see .watermark in style.css)
+  function moveWatermark() {}
   wm2.style.display = "none"; // a single tiny mark is enough
-  moveWatermark();
-  setInterval(moveWatermark, 60000); // jumps (no sliding) once a minute, so nothing moves on screen
 
   // ----- video source
   const src = "/v/" + encodeURIComponent(me.video) + "/index.m3u8";
-  if (window.Hls && Hls.isSupported()) {
+  // iPhone/iPad: Apple's own HLS player (most reliable there, and it allows true full screen)
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (isIOS && video.canPlayType("application/vnd.apple.mpegurl")) {
+    video.src = src;
+  } else if (window.Hls && Hls.isSupported()) {
     const hls = new Hls({ xhrSetup: (xhr) => (xhr.withCredentials = true) });
     hls.on(Hls.Events.ERROR, (_e, data) => {
       if (data.response && (data.response.code === 401 || data.response.code === 403)) {
@@ -195,6 +192,11 @@
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
       else if (document.webkitFullscreenElement) document.webkitExitFullscreen();
       stage.classList.remove("pseudo-fs");
+    } else if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled) && video.webkitEnterFullscreen) {
+      // iPhone: web pages can't make an element full screen, so use the phone's own
+      // full-screen video player (hides the address bar and turns with the phone)
+      video.webkitEnterFullscreen();
+      return;
     } else if (stage.requestFullscreen) {
       try {
         await stage.requestFullscreen({ navigationUI: "hide" });

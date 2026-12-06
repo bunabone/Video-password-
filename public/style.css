@@ -107,14 +107,16 @@ button.danger:hover { background: #2a1717; }
 .stage:focus { outline: none; }
 .stage.idle { cursor: none; }
 .watermark {
-  /* deliberately tiny and faint: invisible while watching, but readable in a
-     screen recording when someone looks for it */
+  /* tiny, faint and tucked into the bottom-left corner: not noticed while
+     watching, but still readable in a screen recording when looked for */
   position: absolute;
+  left: 5px;
+  bottom: 3px;
   pointer-events: none;
-  color: rgba(255, 255, 255, .09);
-  text-shadow: 0 0 1px rgba(0, 0, 0, .12);
-  font-size: clamp(8px, .65vw, 11px);
-  font-weight: 500;
+  color: rgba(255, 255, 255, .07);
+  font-size: clamp(7px, .55vw, 10px);
+  font-weight: 400;
+  line-height: 1;
   white-space: nowrap;
   z-index: 5;
   direction: rtl;
