@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 let codes = [];
 let videos = [];
+const selectedViews = new Set(); // ids of viewing-log rows chosen for deletion
 
 async function api(path, opts = {}) {
   const r = await fetch("/api/admin/" + path, {
@@ -200,6 +201,10 @@ async function loadMail() {
     $("mStatus").innerHTML = s.hasMailKey
       ? `<span class="badge ok">מחובר</span> ההתראות נשלחות ל-<b dir="ltr">${esc(s.notifyEmail)}</b>`
       : '<span class="badge warn">לא מחובר</span> כדי לקבל מיילים צריך מפתח מ-Resend (ההוראות למטה).';
+    $("mLast").innerHTML = !s.lastMail ? ""
+      : s.lastMail.ok
+        ? `מייל אחרון: <span class="badge ok">נשלח</span> ${fmt(s.lastMail.at)}`
+        : `מייל אחרון: <span class="badge warn">לא נשלח</span> ${fmt(s.lastMail.at)} · ${esc(s.lastMail.msg)}`;
     $("mTest").classList.toggle("hidden", !s.hasMailKey);
     $("mOff").classList.toggle("hidden", !s.hasMailKey);
   } catch (ex) {
@@ -276,12 +281,12 @@ async function loadViews() {
     views = res.views;
     if (res.disabled) {
       $("viewsBody").innerHTML =
-        '<tr><td colspan="9" class="error">רשימת הצפיות לא מופעלת: חסר מסד D1 בהגדרות (ראה README, שלב 3).</td></tr>';
+        '<tr><td colspan="10" class="error">רשימת הצפיות לא מופעלת: חסר מסד D1 בהגדרות (ראה README, שלב 3).</td></tr>';
       return;
     }
     renderViews();
   } catch (ex) {
-    $("viewsBody").innerHTML = `<tr><td colspan="9" class="error">${esc(ex.message)}</td></tr>`;
+    $("viewsBody").innerHTML = `<tr><td colspan="10" class="error">${esc(ex.message)}</td></tr>`;
   }
 }
 
@@ -317,7 +322,8 @@ function renderViews() {
     `<div><b>${people}</b><span>צופים שונים</span></div>` +
     `<div><b>${dur(total)}</b><span>סה"כ זמן צפייה</span></div>`;
   if (!rows.length) {
-    $("viewsBody").innerHTML = '<tr><td colspan="9" class="muted">אין צפיות עדיין</td></tr>';
+    $("viewsBody").innerHTML = '<tr><td colspan="10" class="muted">אין צפיות עדיין</td></tr>';
+    updateViewSelection();
     return;
   }
   $("viewsBody").innerHTML = rows
@@ -334,10 +340,47 @@ function renderViews() {
         <td>${p === null ? dur(v.max_pos) : `<span class="bar"><i style="width:${p}%"></i></span> ${p}%`}</td>
         <td title="${esc(v.ua)}">${esc(device(v.ua))}</td>
         <td title="IP: ${esc(v.ip || "")}">${esc(place)}</td>
+        <td class="sel"><input type="checkbox" class="vSel" value="${esc(v.id)}" ${selectedViews.has(v.id) ? "checked" : ""}></td>
       </tr>`;
     })
     .join("");
+  updateViewSelection();
 }
+
+// Selecting viewing-log rows and deleting only those.
+function updateViewSelection() {
+  const shown = [...document.querySelectorAll("#viewsBody .vSel")];
+  const n = selectedViews.size;
+  $("vDelSel").disabled = n === 0;
+  $("vDelSel").textContent = n ? `מחק את הנבחרות (${n})` : "מחק את הנבחרות";
+  $("vAll").checked = shown.length > 0 && shown.every((c) => c.checked);
+}
+$("viewsBody").addEventListener("change", (e) => {
+  const c = e.target.closest(".vSel");
+  if (!c) return;
+  c.checked ? selectedViews.add(c.value) : selectedViews.delete(c.value);
+  updateViewSelection();
+});
+$("vAll").addEventListener("change", (e) => {
+  document.querySelectorAll("#viewsBody .vSel").forEach((c) => {
+    c.checked = e.target.checked;
+    e.target.checked ? selectedViews.add(c.value) : selectedViews.delete(c.value);
+  });
+  updateViewSelection();
+});
+$("vDelSel").addEventListener("click", async () => {
+  const ids = [...selectedViews];
+  if (!ids.length) return;
+  if (!confirm(`למחוק ${ids.length} צפיות מהרשימה?\nהמחיקה לא ניתנת לביטול. הכיסוי (אחוז הצפייה בקודים) לא משתנה.`)) return;
+  try {
+    const r = await api("views/delete", { method: "POST", body: JSON.stringify({ ids }) });
+    selectedViews.clear();
+    toast(`נמחקו ${r.deleted} צפיות`);
+    await loadViews();
+  } catch (ex) {
+    toast(ex.message);
+  }
+});
 $("vfText").addEventListener("input", renderViews);
 $("vfVideo").addEventListener("change", renderViews);
 $("vRefresh").addEventListener("click", loadViews);

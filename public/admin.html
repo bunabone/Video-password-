@@ -56,6 +56,7 @@
       <div class="panel">
         <h2>התראות במייל</h2>
         <p id="mStatus" class="small"></p>
+        <p id="mLast" class="small"></p>
         <div class="row">
           <div><label for="mEmail">הכתובת שאליה יישלחו ההתראות</label><input id="mEmail" type="email" dir="ltr" placeholder="name@gmail.com"></div>
           <div><label for="mKey">המפתח מ-Resend (API Key)</label><input id="mKey" type="password" dir="ltr" autocomplete="off" placeholder="re_..."></div>
@@ -135,6 +136,7 @@
           </div>
           <button class="ghost" id="vRefresh" type="button">רענון</button>
           <button class="ghost" id="vCsv" type="button">ייצוא ל-Excel</button>
+          <button class="ghost danger" id="vDelSel" type="button" disabled>מחק את הנבחרות</button>
         </div>
         <div class="stats" id="vStats"></div>
       </div>
@@ -142,9 +144,9 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>צופה</th><th>קוד</th><th>סרטון</th><th>התחיל לצפות</th><th>פעילות אחרונה</th><th>זמן צפייה</th><th>הגיע עד</th><th>מכשיר</th><th>מיקום</th></tr>
+              <tr><th>צופה</th><th>קוד</th><th>סרטון</th><th>התחיל לצפות</th><th>פעילות אחרונה</th><th>זמן צפייה</th><th>הגיע עד</th><th>מכשיר</th><th>מיקום</th><th class="sel"><input type="checkbox" id="vAll" title="בחר את כל הצפיות שמוצגות"></th></tr>
             </thead>
-            <tbody id="viewsBody"><tr><td colspan="9" class="muted">טוען…</td></tr></tbody>
+            <tbody id="viewsBody"><tr><td colspan="10" class="muted">טוען…</td></tr></tbody>
           </table>
         </div>
         <p class="muted small">"זמן צפייה" = זמן ניגון בפועל (דילוגים לא נספרים). "הגיע עד" = הנקודה הרחוקה ביותר בסרטון. שורה חדשה נוצרת בכל פעם שהצופה פותח את הנגן ולוחץ Play.</p>

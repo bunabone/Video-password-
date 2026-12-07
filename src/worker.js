@@ -227,6 +227,7 @@ async function settingsGet(env) {
     notifyEmail: s.notifyEmail || "",
     notifyStart: s.notifyStart !== false,
     notifyFinish: s.notifyFinish !== false,
+    lastMail: s.lastMail || null,
   });
 }
 
@@ -338,6 +339,26 @@ async function notify(env, kind, origin, info) {
     if (!s.resendKey || !s.notifyEmail) return;
     if (kind === "start" && s.notifyStart === false) return;
     if (kind === "finish" && s.notifyFinish === false) return;
+    try {
+      await notifyBody(env, s, kind, origin, info);
+      await setLastMail(env, { ok: true, at: Date.now(), kind });
+    } catch (e) {
+      console.error("notify failed", e && e.message);
+      await setLastMail(env, { ok: false, at: Date.now(), kind, msg: String((e && e.message) || "שגיאה") });
+    }
+  } catch (e) {
+    console.error("notify failed", e && e.message);
+  }
+}
+
+async function setLastMail(env, lastMail) {
+  const s = await getSettings(env);
+  s.lastMail = lastMail;
+  await env.CODES.put("settings", JSON.stringify(s));
+}
+
+async function notifyBody(env, s, kind, origin, info) {
+  {
     const title = (await videoInfo(env, info.video)).title;
     const place = [info.city, info.country].filter(Boolean).join(", ");
     if (kind === "start") {
@@ -350,8 +371,6 @@ async function notify(env, kind, origin, info) {
         ["מספר כניסות", String(info.sessions)], ["התחיל/ה לצפות", ilTime(info.first)], ["סיים/ה", ilTime(info.at)], ["קוד", info.code],
       ], ["לרשימת הצפיות", origin + "/admin"]));
     }
-  } catch (e) {
-    console.error("notify failed", e && e.message);
   }
 }
 
@@ -506,13 +525,20 @@ async function viewPing(request, env, ctx) {
   if (!db) return json({ ok: true });
   const b = await readJson(request);
   if (!/^[a-f0-9]{24}$/.test(String(b.id || ""))) throw new HttpError(400, "בקשה לא תקינה");
+  // "הגיע עד" = the furthest part that was really played (the pieces), never the playhead:
+  // a viewer who drags the bar to the end has not watched up to there.
+  const dl = num(b.duration, 864000);
+  const last = Array.isArray(b.pieces)
+    ? b.pieces.reduce((mx, p) => { const i = Math.floor(Number(p)); return Number.isInteger(i) && i >= 0 && i < 100000 ? Math.max(mx, i) : mx; }, -1)
+    : -1;
+  const reached = last >= 0 ? (dl ? Math.min(dl, last * 10 + 10) : last * 10 + 10) : 0;
   await db
     .prepare(
       `UPDATE views SET last_seen = ?, watched = watched + ?, max_pos = MAX(max_pos, ?),
          duration = COALESCE(?, duration)
        WHERE id = ? AND code = ?`
     )
-    .bind(Date.now(), num(b.watched, 90), num(b.position, 864000), num(b.duration, 864000) || null, b.id, s.code)
+    .bind(Date.now(), num(b.watched, 90), reached, dl || null, b.id, s.code)
     .run();
   if (Array.isArray(b.pieces) && b.pieces.length && num(b.duration, 864000) > 0) {
     await recordCoverage(request, env, ctx, db, s, b);
@@ -582,6 +608,19 @@ async function listViews(request, env) {
   return json({ views: results });
 }
 
+// POST /api/admin/views/delete {ids:[...]} -> removes the chosen viewing-log rows
+async function deleteViews(request, env) {
+  const db = await getDb(env);
+  if (!db) throw new HttpError(500, "מסד הנתונים של הצפיות לא מחובר");
+  const b = await readJson(request);
+  const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String))].filter((x) => /^[a-f0-9]{24}$/.test(x));
+  if (!ids.length) throw new HttpError(400, "לא נבחרו צפיות");
+  if (ids.length > 500) throw new HttpError(400, "אפשר למחוק עד 500 צפיות בפעם");
+  const marks = ids.map(() => "?").join(",");
+  const res = await db.prepare(`DELETE FROM views WHERE id IN (${marks})`).bind(...ids).run();
+  return json({ deleted: res.meta.changes });
+}
+
 // ---------------------------------------------------------------- admin
 
 async function adminRoute(request, env, sub, m) {
@@ -628,6 +667,7 @@ async function adminRoute(request, env, sub, m) {
   if (sub === "settings" && m === "PUT") return settingsPut(request, env);
   if (sub === "tool" && m === "GET") return toolDownload(request);
   if (sub === "views" && m === "GET") return listViews(request, env);
+  if (sub === "views/delete" && m === "POST") return deleteViews(request, env);
   if (sub === "coverage" && m === "GET") return listCoverage(env);
   if (sub === "videos" && m === "GET") return listVideos(env);
   mm = sub.match(/^videos\/([^/]+)$/);
