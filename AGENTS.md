@@ -95,3 +95,7 @@ never in the repository. Do not commit `.dev.vars`, keys, tokens or the owner's 
    and avoid integer literals ≥ 0x80000000 (they become negative in PS 5.1).
 8. Free tier only; no new paid services without the owner's explicit approval.
 9. Explain every change to the owner in simple Hebrew, with exact steps if they need to do something.
+10. Alert emails (Resend, sender `onboarding@resend.dev`) must contain **no links**: with a link to the
+    `*.pages.dev` site they were filtered and never reached the owner; without links they arrive.
+11. The start email is sent once per code (its first real view). Deleting all views of a code, or the code,
+    resets that, so the owner can delete their own test views.
