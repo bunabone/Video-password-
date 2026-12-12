@@ -388,7 +388,7 @@ $("vAll").addEventListener("change", (e) => {
 $("vDelSel").addEventListener("click", async () => {
   const ids = [...selectedViews];
   if (!ids.length) return;
-  if (!confirm(`למחוק ${ids.length} צפיות מהרשימה?\nהמחיקה לא ניתנת לביטול. הכיסוי (אחוז הצפייה בקודים) לא משתנה.`)) return;
+  if (!confirm(`למחוק ${ids.length} צפיות מהרשימה?\nהמחיקה לא ניתנת לביטול. קוד שכל הצפיות שלו נמחקו יחזור למצב "לא נצפה", ובצפייה הבאה שלו יישלח מייל.`)) return;
   try {
     const r = await api("views/delete", { method: "POST", body: JSON.stringify({ ids }) });
     selectedViews.clear();

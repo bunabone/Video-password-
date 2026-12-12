@@ -364,12 +364,12 @@ async function notifyBody(env, s, kind, origin, info) {
     if (kind === "start") {
       await sendMail(env, s, `התחלת צפייה: ${info.name} · ${title}`, mailHtml(origin, `${info.name} התחיל/ה לצפות`, [
         ["סרט", title], ["מתי", ilTime(info.at)], ["מכשיר", deviceName(info.ua)], ...(place ? [["מיקום", place]] : []), ["קוד", info.code],
-      ], ["לרשימת הצפיות", origin + "/admin"]));
+      ]));
     } else {
       await sendMail(env, s, `סיום צפייה: ${info.name} · ${title}`, mailHtml(origin, `${info.name} סיים/ה לצפות בסרט`, [
         ["סרט", title], ["נצפה", `${info.pct}% מהסרט`], ["זמן צפייה כולל", hm(info.watched)],
         ["מספר כניסות", String(info.sessions)], ["התחיל/ה לצפות", ilTime(info.first)], ["סיים/ה", ilTime(info.at)], ["קוד", info.code],
-      ], ["לרשימת הצפיות", origin + "/admin"]));
+      ]));
     }
   }
 }
@@ -617,7 +617,17 @@ async function deleteViews(request, env) {
   if (!ids.length) throw new HttpError(400, "לא נבחרו צפיות");
   if (ids.length > 500) throw new HttpError(400, "אפשר למחוק עד 500 צפיות בפעם");
   const marks = ids.map(() => "?").join(",");
+  const { results: touched } = await db.prepare(`SELECT DISTINCT code FROM views WHERE id IN (${marks})`).bind(...ids).all();
   const res = await db.prepare(`DELETE FROM views WHERE id IN (${marks})`).bind(...ids).run();
+  // A code whose views were all deleted (e.g. the owner's own tests) goes back to "not watched yet":
+  // its watched % restarts and the viewer's first real visit sends the start email again.
+  const codes = touched.map((r) => r.code);
+  if (codes.length) {
+    await db.prepare(
+      `DELETE FROM coverage WHERE code IN (${codes.map(() => "?").join(",")})
+         AND NOT EXISTS (SELECT 1 FROM views v WHERE v.code = coverage.code AND v.video = coverage.video)`
+    ).bind(...codes).run();
+  }
   return json({ deleted: res.meta.changes });
 }
 
@@ -657,7 +667,10 @@ async function adminRoute(request, env, sub, m) {
   let mm = sub.match(/^codes\/([A-Z0-9-]+)$/);
   if (mm && m === "PATCH") return updateCode(request, env, mm[1]);
   if (mm && m === "DELETE") {
-    await env.CODES.delete("code:" + normalizeCode(mm[1]));
+    const code = normalizeCode(mm[1]);
+    await env.CODES.delete("code:" + code);
+    const db = await getDb(env);
+    if (db) await db.prepare("DELETE FROM coverage WHERE code = ?").bind(code).run();
     return json({ ok: true });
   }
 
