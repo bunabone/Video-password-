@@ -317,9 +317,11 @@ function device(ua = "") {
     : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "";
   return br ? `${os} · ${br}` : os;
 }
+// share of the film really played in this visit (skipping/dragging doesn't count)
 function pct(v) {
-  return v.duration ? Math.min(100, Math.round((v.max_pos / v.duration) * 100)) : null;
+  return v.duration ? Math.min(100, ((v.watched || 0) / v.duration) * 100) : null;
 }
+const pctText = (p) => (p > 0 && p < 1 ? "פחות מ-1%" : Math.round(p) + "%");
 function filteredViews() {
   const q = $("vfText").value.trim().toLowerCase();
   const vid = $("vfVideo").value;
@@ -352,7 +354,7 @@ function renderViews() {
         <td>${fmt(v.started_at)}</td>
         <td>${fmt(v.last_seen)}</td>
         <td>${dur(v.watched)}</td>
-        <td>${p === null ? dur(v.max_pos) : `<span class="bar"><i style="width:${p}%"></i></span> ${p}%`}</td>
+        <td title="הנקודה הרחוקה שנוגנה: ${dur(v.max_pos)}">${p === null ? dur(v.watched) : `<span class="bar"><i style="width:${Math.max(p, p > 0 ? 2 : 0)}%"></i></span> ${pctText(p)}`}</td>
         <td title="${esc(v.ua)}">${esc(device(v.ua))}</td>
         <td title="IP: ${esc(v.ip || "")}">${esc(place)}</td>
         <td class="sel"><input type="checkbox" class="vSel" value="${esc(v.id)}" ${selectedViews.has(v.id) ? "checked" : ""}></td>
@@ -400,10 +402,10 @@ $("vfText").addEventListener("input", renderViews);
 $("vfVideo").addEventListener("change", renderViews);
 $("vRefresh").addEventListener("click", loadViews);
 $("vCsv").addEventListener("click", () => {
-  const head = ["צופה", "קוד", "סרטון", "התחלה", "פעילות אחרונה", "זמן צפייה (דקות)", "הגיע עד (%)", "מכשיר", "עיר", "מדינה", "IP"];
+  const head = ["צופה", "קוד", "סרטון", "התחלה", "פעילות אחרונה", "זמן צפייה (דקות)", "נצפה (%)", "הגיע עד (דקות)", "מכשיר", "עיר", "מדינה", "IP"];
   const lines = filteredViews().map((v) => [
     v.name, v.code, v.video, fmt(v.started_at), fmt(v.last_seen), ((v.watched || 0) / 60).toFixed(1),
-    pct(v) ?? "", device(v.ua), v.city || "", v.country || "", v.ip || "",
+    pct(v) === null ? "" : pct(v).toFixed(1), ((v.max_pos || 0) / 60).toFixed(1), device(v.ua), v.city || "", v.country || "", v.ip || "",
   ]);
   const csv = [head, ...lines].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
   const a = document.createElement("a");
