@@ -33,6 +33,13 @@ const files = {};
 // Cache-busting: pages are never cached, but CSS/JS/images are cached for an hour.
 // Add ?v=<content hash> to every /file reference in the HTML so that a new
 // version of the site always loads the matching new CSS/JS right away.
+// One id for this whole build. It is stamped into the pages (<meta name="build">) and into the
+// scripts ("__BUILD__"), so a script can tell when the browser shows an older saved copy of its page.
+const buildHash = createHash("sha256");
+for (const p of Object.keys(files).sort()) buildHash.update(p).update(files[p].body ?? files[p].b64);
+const BUILD = buildHash.digest("hex").slice(0, 10);
+for (const f of Object.values(files)) if (f.body !== undefined) f.body = f.body.replaceAll("__BUILD__", BUILD);
+
 const version = (f) => createHash("sha256").update(f.body ?? f.b64).digest("hex").slice(0, 10);
 for (const [path, f] of Object.entries(files)) {
   if (!f.type.startsWith("text/html")) continue;
@@ -50,4 +57,4 @@ writeFileSync(
     "export default " + JSON.stringify(files) + ";\n" +
     "export const TOOL = " + JSON.stringify(tool) + ";\n"
 );
-console.log("bundled", Object.keys(files).length, "files from public/ + upload tool");
+console.log("bundled", Object.keys(files).length, "files from public/ + upload tool, build", BUILD);

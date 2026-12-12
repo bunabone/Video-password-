@@ -1,3 +1,18 @@
+// If the browser shows an older saved copy of this page together with this newer script,
+// the page and the script don't match (buttons missing, errors). Reload once to get the current page.
+(() => {
+  const BUILD = "__BUILD__";
+  const m = document.querySelector('meta[name="build"]');
+  if (m && m.content === BUILD) return;
+  let tried = false;
+  try { tried = sessionStorage.getItem("reloadedFor") === BUILD; sessionStorage.setItem("reloadedFor", BUILD); } catch {}
+  if (tried) return; // already reloaded once for this version: carry on rather than loop
+  const u = new URL(location.href);
+  u.searchParams.set("r", Date.now().toString(36));
+  location.replace(u.toString());
+  throw new Error("reloading to get the current version of the page");
+})();
+
 const $ = (id) => document.getElementById(id);
 let codes = [];
 let videos = [];

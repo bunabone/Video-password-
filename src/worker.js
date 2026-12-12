@@ -81,7 +81,7 @@ function servePage(path) {
   return new Response(file.body, {
     headers: {
       "Content-Type": file.type,
-      "Cache-Control": isHtml ? "no-cache" : "public, max-age=3600",
+      "Cache-Control": isHtml ? "no-store" : "public, max-age=3600",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
       "X-Frame-Options": "DENY",
@@ -1017,7 +1017,7 @@ async function filmPage(request, env, id) {
   return new Response(request.method === "HEAD" ? null : page, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-cache",
+      "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
       "X-Frame-Options": "DENY",
